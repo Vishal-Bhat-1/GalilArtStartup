@@ -1,0 +1,926 @@
+import { useState, useEffect, useRef } from "react";
+import * as THREE from "three";
+
+/* ── TOKENS ── */
+const C = {
+  bg:'#070605', bg2:'#0d0b08', bg3:'#181410', border:'#2a2418',
+  gold:'#c9a84c', goldD:'#8a6f2e', cream:'#f0ead8',
+  text:'#ccc3b0', dim:'#665d4a', dimmer:'#3d362a',
+};
+
+const GlobalStyle = () => (
+  <style>{`
+    @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Jost:wght@200;300;400;500&display=swap');
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    html,body{height:100%;overflow:hidden}
+    body{background:#070605;color:#ccc3b0;font-family:'Jost',sans-serif}
+    ::-webkit-scrollbar{width:3px;background:#0d0b08}
+    ::-webkit-scrollbar-thumb{background:#8a6f2e;border-radius:2px}
+    input[type=range]{-webkit-appearance:none;height:2px;background:#2a2418;border-radius:1px;outline:none;cursor:pointer}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#c9a84c}
+    button{font-family:'Jost',sans-serif;cursor:pointer}
+    @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  `}</style>
+);
+
+/* ── DATA ── */
+const SIZES = [
+  {id:'xs',label:'XS',dims:'11x7"',mult:1.0},
+  {id:'s', label:'S', dims:'11x14"',mult:1.4},
+  {id:'m', label:'M', dims:'16x20"',mult:1.9},
+  {id:'l', label:'L', dims:'18x24"',mult:2.5},
+  {id:'xl',label:'XL',dims:'32x20"',mult:3.2},
+  {id:'os',label:'OS',dims:'36x24"',mult:4.0},
+  {id:'ms',label:'MS',dims:'30x48"',mult:5.5},
+];
+const FINISHES = [
+  {id:'canvas',label:'Full touch',desc:'Rich texture, archival'},
+  {id:'print', label:'Fine Art Print', desc:'Ultra-sharp, archival paper'},
+  {id:'metal', label:'Original', desc:'Luminous, contemporary'},
+];
+const FRAMES = [
+  {id:'none',   label:'No Frame',     color:'transparent',price:0},
+  {id:'natural',label:'Natural Wood', color:'#b8924a',    price:120},
+  {id:'black',  label:'Matte Black',  color:'#1a1a1a',    price:140},
+  {id:'gold',   label:'Antique Gold', color:'#c9a84c',    price:180},
+  {id:'white',  label:'Gallery White',color:'#e8e0d0',    price:130},
+];
+
+const SUBJECTS = ['Abstract','Landscape','Portrait','Seascape','Cityscape','Still Life','Figurative'];
+const STYLES_L = ['Expressionist','Impressionist','Contemporary','Minimalist','Abstract Realism','Realist','Surrealist'];
+const SPACES   = ['Living Room','Bedroom','Office','Dining Room','Hallway','Lobby'];
+const COLORS_L = ['Warm Tones','Cool Blues','Earth Tones','Monochrome','Vibrant','Pastels','Dark & Moody'];
+const RAW_TITLES = [
+  'Golden Reverie','Midnight Harbor','Forgotten Shore','Crimson Dusk',
+  'Whispered Silence','Eternal Tide','Urban Solitude','Dawn Chorus',
+  'Copper Fields','Silver Ascent','The Wanderer','Blue Infinity',
+  'Ochre Dreams','Storm at Sea','Quiet Garden','The Last Light',
+  'Amber Current','Shadow Garden','Iron Shore','Lavender Eve',
+  'Ember Fields','Night Chorus','Pale Horizon','Rust & Rain',
+];
+
+const allPaintings = Array.from({length:48},(_,i)=>({
+  id: i+1,
+  title: RAW_TITLES[i%RAW_TITLES.length]+(i>=RAW_TITLES.length?' II':''),
+  subject: SUBJECTS[i%SUBJECTS.length],
+  style:   STYLES_L[i%STYLES_L.length],
+  space:   SPACES[i%SPACES.length],
+  color:   COLORS_L[i%COLORS_L.length],
+  basePrice: 280+(i%8)*95+Math.floor(i/8)*60,
+  hue:(i*37+15)%360, sat:35+(i%4)*15, lgt:22+(i%5)*10,
+}));
+
+/* ── TEXTURE GENERATOR ── */
+function makeTex(p) {
+  const S=256, H=320;
+  const c=document.createElement('canvas'); c.width=S; c.height=H;
+  const ctx=c.getContext('2d');
+  const rng=(n)=>((p.id*1664525+n*214013)&0x7FFFFFFF)/0x7FFFFFFF;
+  const g=ctx.createRadialGradient(S*.4,H*.35,0,S*.5,H*.5,S*1.1);
+  g.addColorStop(0,`hsl(${p.hue},${p.sat+25}%,${p.lgt+25}%)`);
+  g.addColorStop(0.5,`hsl(${(p.hue+20)%360},${p.sat}%,${p.lgt+5}%)`);
+  g.addColorStop(1,`hsl(${(p.hue-30+360)%360},${p.sat-8}%,${p.lgt-8}%)`);
+  ctx.fillStyle=g; ctx.fillRect(0,0,S,H);
+  ctx.globalCompositeOperation='overlay';
+  for(let i=0;i<14;i++){
+    const x=rng(i*7)*S,y=rng(i*13)*H,r=12+rng(i*19)*75;
+    ctx.fillStyle=`hsla(${(p.hue+i*25)%360},70%,${p.lgt+28}%,0.4)`;
+    ctx.beginPath();
+    ctx.ellipse(x,y,r,r*(0.4+rng(i*3)*0.9),rng(i*11)*Math.PI,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=0.22;
+  for(let i=0;i<6;i++){
+    ctx.strokeStyle=`hsl(${(p.hue+180+i*28)%360},55%,${p.lgt+35}%)`;
+    ctx.lineWidth=1.5+rng(i*17)*5; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(rng(i*5)*S,rng(i*11)*H);
+    ctx.quadraticCurveTo(rng(i*7)*S,rng(i*9)*H,rng(i*13)*S,rng(i*3)*H);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+  return new THREE.CanvasTexture(c);
+}
+
+/* ════════════════════════════════════════════════════
+   PHASE 1 — BROWSE
+════════════════════════════════════════════════════ */
+function BrowsePhase({onEnterShowroom}) {
+  const [filters,setFilters]=useState({subject:[],style:[],color:[],space:[],priceMax:5000});
+  const [search,setSearch]=useState('');
+  const [hovered,setHovered]=useState(null);
+
+  const toggle=(cat,val)=>setFilters(f=>({
+    ...f,[cat]:f[cat].includes(val)?f[cat].filter(v=>v!==val):[...f[cat],val]
+  }));
+
+  const filtered=allPaintings.filter(p=>{
+    if(filters.subject.length&&!filters.subject.includes(p.subject))return false;
+    if(filters.style.length&&!filters.style.includes(p.style))return false;
+    if(filters.color.length&&!filters.color.includes(p.color))return false;
+    if(filters.space.length&&!filters.space.includes(p.space))return false;
+    if(p.basePrice>filters.priceMax)return false;
+    if(search&&!p.title.toLowerCase().includes(search.toLowerCase()))return false;
+    return true;
+  });
+
+  const Chip=({cat,val})=>{
+    const on=filters[cat].includes(val);
+    return(
+      <label style={{display:'flex',alignItems:'center',gap:7,marginBottom:7,cursor:'pointer'}}
+        onClick={()=>toggle(cat,val)}>
+        <div style={{width:13,height:13,border:`1px solid ${on?C.gold:C.dimmer}`,
+          background:on?C.gold:'transparent',flexShrink:0,transition:'all .15s'}}/>
+        <span style={{fontSize:11,fontWeight:300,color:on?C.cream:C.dim}}>{val}</span>
+      </label>
+    );
+  };
+
+  const FilterBlock=({label,cat,opts})=>(
+    <div style={{marginBottom:20}}>
+      <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>{label}</div>
+      {opts.map(o=><Chip key={o} cat={cat} val={o}/>)}
+    </div>
+  );
+
+  return(
+    <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg,overflow:'hidden'}}>
+      <header style={{background:C.bg2,borderBottom:`1px solid ${C.border}`,height:58,
+        display:'flex',alignItems:'center',padding:'0 24px',gap:20,flexShrink:0}}>
+        <div style={{fontFamily:'Cormorant Garamond',fontSize:24,letterSpacing:10,color:C.cream,fontWeight:300}}>GAMAL</div>
+        <div style={{width:1,height:26,background:C.border}}/>
+        <button onClick={()=>onEnterShowroom(filtered)} style={{
+          background:`linear-gradient(135deg,${C.goldD},${C.gold})`,
+          border:'none',color:C.bg,padding:'9px 22px',
+          fontFamily:'Cormorant Garamond',fontSize:14,letterSpacing:3,fontWeight:600,
+          display:'flex',alignItems:'center',gap:8,
+        }}>
+          <span>&#127963;</span> ENTER 3D SHOWROOM
+          <span style={{fontSize:10,opacity:0.7,fontFamily:'Jost',letterSpacing:1}}>({filtered.length} works)</span>
+        </button>
+        <div style={{flex:1}}/>
+        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search paintings..."
+          style={{background:C.bg3,border:`1px solid ${C.border}`,color:C.text,
+            padding:'6px 12px',fontFamily:'Jost',fontSize:11,width:180,outline:'none'}}/>
+      </header>
+
+      <div style={{display:'flex',flex:1,overflow:'hidden'}}>
+        <aside style={{width:200,background:C.bg2,borderRight:`1px solid ${C.border}`,
+          padding:'18px 16px',overflowY:'auto',flexShrink:0}}>
+          <FilterBlock label="Subject" cat="subject" opts={SUBJECTS}/>
+          <FilterBlock label="Style"   cat="style"   opts={STYLES_L}/>
+          <FilterBlock label="Color"   cat="color"   opts={COLORS_L}/>
+          <FilterBlock label="Room"    cat="space"   opts={SPACES}/>
+          <div style={{marginBottom:20}}>
+            <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Max Price</div>
+            <input type="range" min={500} max={5000} step={100} value={filters.priceMax}
+              onChange={e=>setFilters(f=>({...f,priceMax:+e.target.value}))} style={{width:'100%',marginBottom:4}}/>
+            <div style={{fontSize:11,color:C.dim}}>Up to ${filters.priceMax.toLocaleString()}</div>
+          </div>
+          <div style={{height:1,background:C.border,margin:'14px 0'}}/>
+          <button onClick={()=>onEnterShowroom(filtered)} style={{
+            width:'100%',background:`linear-gradient(135deg,${C.goldD},${C.gold})`,
+            border:'none',color:C.bg,padding:'12px 0',
+            fontFamily:'Cormorant Garamond',fontSize:13,letterSpacing:3,fontWeight:600,
+          }}>Enter Showroom</button>
+          <div style={{textAlign:'center',fontSize:10,color:C.dim,marginTop:5}}>{filtered.length} works match</div>
+        </aside>
+
+        <main style={{flex:1,overflowY:'auto',padding:16}}>
+          <div style={{background:`${C.gold}12`,border:`1px solid ${C.goldD}`,
+            padding:'10px 14px',marginBottom:14,display:'flex',alignItems:'center',gap:10,borderRadius:1}}>
+            <span>&#128161;</span>
+            <span style={{fontSize:11,color:C.text}}>
+              Click any painting card — or the <strong style={{color:C.gold}}>ENTER 3D SHOWROOM</strong> button — to explore the gallery.
+            </span>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))',gap:12}}>
+            {filtered.map(p=>(
+              <div key={p.id}
+                onClick={()=>onEnterShowroom(filtered)}
+                onMouseEnter={()=>setHovered(p.id)}
+                onMouseLeave={()=>setHovered(null)}
+                style={{
+                  background:C.bg2,border:`1px solid ${hovered===p.id?C.goldD:C.border}`,
+                  cursor:'pointer',overflow:'hidden',animation:'fadeIn 0.35s ease both',
+                  transform:hovered===p.id?'translateY(-3px)':'translateY(0)',
+                  transition:'all 0.22s',
+                  boxShadow:hovered===p.id?'0 8px 28px rgba(0,0,0,0.55)':'none',
+                }}>
+                <div style={{
+                  height:175,position:'relative',overflow:'hidden',
+                  background:`linear-gradient(145deg,
+                    hsl(${p.hue},${p.sat}%,${p.lgt}%) 0%,
+                    hsl(${(p.hue+40)%360},${p.sat+5}%,${p.lgt+12}%) 55%,
+                    hsl(${(p.hue-20+360)%360},${p.sat}%,${p.lgt-6}%) 100%)`,
+                }}>
+                  <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',
+                    justifyContent:'center',flexDirection:'column',gap:5,
+                    background:hovered===p.id?'rgba(0,0,0,0.48)':'transparent',transition:'background 0.2s'}}>
+                    {hovered===p.id&&(
+                      <>
+                        <div style={{fontFamily:'Cormorant Garamond',fontSize:11,letterSpacing:3,
+                          color:C.cream,textTransform:'uppercase'}}>View in Showroom</div>
+                        <div style={{width:20,height:1,background:C.gold}}/>
+                      </>
+                    )}
+                  </div>
+                  <div style={{position:'absolute',top:7,right:8,fontSize:8,color:'rgba(255,255,255,0.22)'}}>#{p.id}</div>
+                </div>
+                <div style={{padding:'9px 11px'}}>
+                  <div style={{fontFamily:'Cormorant Garamond',fontSize:13,color:C.cream,marginBottom:2,lineHeight:1.3}}>{p.title}</div>
+                  <div style={{fontSize:9,color:C.dim,letterSpacing:2,textTransform:'uppercase',marginBottom:6}}>{p.subject} / {p.style}</div>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                    <div style={{fontSize:12,color:C.gold}}>From ${p.basePrice}</div>
+                    <div style={{fontSize:9,color:C.dimmer}}>{p.space}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════
+   PHASE 2 — 3D SHOWROOM
+   Bugs fixed:
+   1. renderer appended to div (not canvas ref) — size always correct
+   2. DoubleSide on all room surfaces — visible from inside
+   3. Strong AmbientLight (2.0) — walls always lit
+   4. yaw=PI so camera looks down the corridor on entry
+   5. 300ms delay before starting loop — DOM fully settled
+════════════════════════════════════════════════════ */
+function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
+  const mountRef=useRef(null);
+  const stateRef=useRef({});
+  const selRef=useRef(selected);
+  const [level,setLevel]=useState(0);
+  const [loading,setLoading]=useState(true);
+  const [tooltip,setTooltip]=useState(null);
+  const [selCount,setSelCount]=useState(0);
+  const [zoomLevel,setZoomLevel]=useState(72); // mirrors stateRef.fov for UI display
+
+  // Zoom helpers called from UI buttons
+  const zoomIn =()=>{ const nf=Math.max(20,stateRef.current.fov-15); stateRef.current.fov=nf; setZoomLevel(nf); };
+  const zoomOut=()=>{ const nf=Math.min(90,stateRef.current.fov+15); stateRef.current.fov=nf; setZoomLevel(nf); };
+  const zoomReset=()=>{ stateRef.current.fov=72; setZoomLevel(72); };
+
+  useEffect(()=>{selRef.current=selected;setSelCount(selected.length);},[selected]);
+
+  const CL=30,CW=7,CH=4.2;
+  const LEVEL_Y=[1.8,6.5,-3.0];
+  const WINGS=['Main Gallery','Upper Wing','Lower Wing'];
+
+  useEffect(()=>{
+    const el=mountRef.current;
+    if(!el) return;
+
+    /* FIX 1 — measure after mount so we get real dimensions */
+    const W=el.clientWidth||window.innerWidth;
+    const H=el.clientHeight||window.innerHeight;
+
+    const scene=new THREE.Scene();
+    scene.background=new THREE.Color(0x050402);
+    scene.fog=new THREE.FogExp2(0x050402,0.038);
+
+    const camera=new THREE.PerspectiveCamera(72,W/H,0.05,80);
+    camera.position.set(0,LEVEL_Y[0],CL/2-0.6);
+    camera.rotation.order='YXZ';
+
+    /* FIX 1b — append renderer DOM element, not a pre-existing canvas */
+    const renderer=new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(W,H);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.1;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.display='block';
+
+    /* FIX 2 — DoubleSide: walls visible from inside the room */
+    const mkMat=(hex)=>new THREE.MeshLambertMaterial({color:hex,side:THREE.DoubleSide});
+    const wallMat=mkMat(0x1c1814), floorMat=mkMat(0x111009), ceilMat=mkMat(0x0e0d0b);
+
+    /* FIX 3 — Strong ambient so Lambert materials are not black */
+    scene.add(new THREE.AmbientLight(0xfff8f0,2.0));
+
+    const buildCorridor=(yBase)=>{
+      const g=new THREE.Group();
+      const fl=new THREE.Mesh(new THREE.PlaneGeometry(CW,CL),floorMat);
+      fl.rotation.x=-Math.PI/2; fl.position.set(0,yBase,0); g.add(fl);
+      const ce=new THREE.Mesh(new THREE.PlaneGeometry(CW,CL),ceilMat);
+      ce.rotation.x=Math.PI/2; ce.position.set(0,yBase+CH,0); g.add(ce);
+      const lw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMat);
+      lw.rotation.y=Math.PI/2; lw.position.set(-CW/2,yBase+CH/2,0); g.add(lw);
+      const rw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMat);
+      rw.rotation.y=-Math.PI/2; rw.position.set(CW/2,yBase+CH/2,0); g.add(rw);
+      const fw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMat);
+      fw.position.set(0,yBase+CH/2,-CL/2); g.add(fw);
+      const bw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMat);
+      bw.rotation.y=Math.PI; bw.position.set(0,yBase+CH/2,CL/2); g.add(bw);
+      for(let i=0;i<8;i++){
+        const z=CL/2-(CL/9)*(i+1);
+        const pl=new THREE.PointLight(0xfff0d8,1.4,10);
+        pl.position.set(0,yBase+CH-0.15,z); g.add(pl);
+      }
+      return g;
+    };
+
+    const yBases=[0,4.8,-4.8];
+    yBases.forEach(y=>scene.add(buildCorridor(y)));
+
+    const meshes=[];
+    const PW=1.9,PH=2.4,SLOTS=12,STEP=CL/(SLOTS+1);
+    let pi=0;
+
+    yBases.forEach((yBase)=>{
+      for(let i=0;i<SLOTS&&pi<plist.length;i++){
+        const z=CL/2-STEP*(i+1);
+        const addP=(side)=>{
+          if(pi>=plist.length) return;
+          const p=plist[pi++];
+          const sx=side==='L'?-1:1;
+          const xWall=sx*CW/2;
+          const yE=yBase+1.9;
+
+          const fMat=new THREE.MeshLambertMaterial({color:0x7a5c18});
+          const fBox=new THREE.Mesh(new THREE.BoxGeometry(PW+0.16,PH+0.16,0.09),fMat);
+          fBox.rotation.y=side==='L'?Math.PI/2:-Math.PI/2;
+          fBox.position.set(xWall+sx*(-0.045),yE,z);
+          scene.add(fBox);
+
+          const tex=makeTex(p);
+          const mesh=new THREE.Mesh(new THREE.PlaneGeometry(PW,PH),
+            new THREE.MeshBasicMaterial({map:tex}));
+          mesh.rotation.y=side==='L'?Math.PI/2:-Math.PI/2;
+          mesh.position.set(xWall+sx*(-0.04)+sx*0.08,yE,z);
+          mesh.userData={painting:p,fMat};
+          scene.add(mesh); meshes.push(mesh);
+
+          const spot=new THREE.SpotLight(0xffe8c0,3.5,9,Math.PI/11,0.55);
+          spot.position.set(sx*(-CW/2+2.5),yBase+CH-0.3,z);
+          spot.target=mesh; scene.add(spot); scene.add(spot.target);
+        };
+        addP('L'); addP('R');
+      }
+    });
+
+    const onResize=()=>{
+      const w=el.clientWidth,h=el.clientHeight;
+      camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h);
+    };
+    window.addEventListener('resize',onResize);
+
+    // yaw=0 → forward=(0,0,-1) → looks INTO corridor toward paintings
+    // yaw=PI → forward=(0,0,+1) → looks at blank entrance wall (wrong!)
+    let yaw=0,pitch=0,isDrag=false,lx=0,ly=0;
+    let fov=72;
+    const keys={};
+    stateRef.current={camera,renderer,scene,meshes,keys,yaw,pitch,fov,levelY:LEVEL_Y[0],animId:null};
+
+    const onMD=e=>{isDrag=true;lx=e.clientX;ly=e.clientY;};
+    const onMM=e=>{
+      if(!isDrag)return;
+      stateRef.current.yaw-=(e.clientX-lx)*0.003;
+      stateRef.current.pitch=Math.max(-.6,Math.min(.6,stateRef.current.pitch-(e.clientY-ly)*0.003));
+      lx=e.clientX;ly=e.clientY;
+    };
+    const onMU=()=>{isDrag=false;};
+    const onKD=e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();};
+    const onKU=e=>{keys[e.key]=false;};
+
+    // Scroll-wheel zoom — adjusts FOV between 20° (max zoom) and 90° (wide)
+    const onWheel=e=>{
+      e.preventDefault();
+      stateRef.current.fov=Math.max(20,Math.min(90,stateRef.current.fov+e.deltaY*0.05));
+    };
+
+    const rc=new THREE.Raycaster();
+    const onClick=e=>{
+      if(isDrag)return;
+      const rect=el.getBoundingClientRect();
+      const mx=((e.clientX-rect.left)/rect.width)*2-1;
+      const my=-((e.clientY-rect.top)/rect.height)*2+1;
+      rc.setFromCamera(new THREE.Vector2(mx,my),camera);
+      const hits=rc.intersectObjects(meshes);
+      if(hits.length&&hits[0].object.userData.painting) onToggle(hits[0].object.userData.painting);
+    };
+    const onHover=e=>{
+      const rect=el.getBoundingClientRect();
+      const mx=((e.clientX-rect.left)/rect.width)*2-1;
+      const my=-((e.clientY-rect.top)/rect.height)*2+1;
+      rc.setFromCamera(new THREE.Vector2(mx,my),camera);
+      const hits=rc.intersectObjects(meshes);
+      if(hits.length&&hits[0].distance<6&&hits[0].object.userData.painting){
+        setTooltip({p:hits[0].object.userData.painting,x:e.clientX,y:e.clientY});
+        el.style.cursor='pointer';
+      }else{setTooltip(null);el.style.cursor='grab';}
+    };
+
+    el.addEventListener('mousedown',onMD);
+    el.addEventListener('mousemove',onHover);
+    el.addEventListener('click',onClick);
+    el.addEventListener('wheel',onWheel,{passive:false});
+    window.addEventListener('mousemove',onMM);
+    window.addEventListener('mouseup',onMU);
+    window.addEventListener('keydown',onKD);
+    window.addEventListener('keyup',onKU);
+
+    const animate=()=>{
+      stateRef.current.animId=requestAnimationFrame(animate);
+      const s=stateRef.current;
+      const spd=keys['Shift']?.14:.065;
+      const fw=new THREE.Vector3(-Math.sin(s.yaw),0,-Math.cos(s.yaw));
+      const rt=new THREE.Vector3(Math.cos(s.yaw),0,-Math.sin(s.yaw));
+      if(keys['ArrowUp']   ||keys['w']||keys['W']) camera.position.addScaledVector(fw, spd);
+      if(keys['ArrowDown'] ||keys['s']||keys['S']) camera.position.addScaledVector(fw,-spd);
+      if(keys['ArrowLeft'] ||keys['a']||keys['A']) camera.position.addScaledVector(rt,-spd);
+      if(keys['ArrowRight']||keys['d']||keys['D']) camera.position.addScaledVector(rt, spd);
+      camera.position.x=Math.max(-CW/2+0.5,Math.min(CW/2-0.5,camera.position.x));
+      camera.position.z=Math.max(-CL/2+0.4,Math.min(CL/2+0.4,camera.position.z));
+      camera.position.y=s.levelY;
+      camera.rotation.y=s.yaw;
+      camera.rotation.x=s.pitch;
+      // Smooth FOV interpolation for zoom
+      camera.fov+=(s.fov-camera.fov)*0.12;
+      camera.updateProjectionMatrix();
+      meshes.forEach(m=>{
+        if(m.userData.fMat){
+          const sel=selRef.current.some(p=>p.id===m.userData.painting.id);
+          m.userData.fMat.color.setHex(sel?0xc9a84c:0x7a5c18);
+        }
+      });
+      renderer.render(scene,camera);
+    };
+
+    /* FIX 4 — small delay so DOM is settled before first render */
+    // Also poll fov → React state so zoom % display stays in sync with scroll wheel
+    const syncZoom=setInterval(()=>{
+      if(stateRef.current.fov!==undefined) setZoomLevel(Math.round(stateRef.current.fov));
+    },120);
+    const tid=setTimeout(()=>{setLoading(false);animate();},250);
+
+    return()=>{
+      clearTimeout(tid);
+      clearInterval(syncZoom);
+      cancelAnimationFrame(stateRef.current.animId);
+      el.removeEventListener('mousedown',onMD);
+      el.removeEventListener('mousemove',onHover);
+      el.removeEventListener('click',onClick);
+      el.removeEventListener('wheel',onWheel);
+      window.removeEventListener('mousemove',onMM);
+      window.removeEventListener('mouseup',onMU);
+      window.removeEventListener('keydown',onKD);
+      window.removeEventListener('keyup',onKU);
+      window.removeEventListener('resize',onResize);
+      if(el.contains(renderer.domElement))el.removeChild(renderer.domElement);
+      renderer.dispose();
+    };
+  },[plist]);
+
+  const changeLevel=i=>{stateRef.current.levelY=LEVEL_Y[i];setLevel(i);};
+
+  return(
+    <div style={{position:'relative',width:'100%',height:'100vh',background:'#050402',overflow:'hidden'}}>
+      <div ref={mountRef} style={{position:'absolute',inset:0}}/>
+
+      {loading&&(
+        <div style={{position:'absolute',inset:0,background:'#050402',zIndex:20,
+          display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}>
+          <div style={{width:34,height:34,border:`2px solid ${C.goldD}`,borderTopColor:C.gold,
+            borderRadius:'50%',animation:'spin 0.8s linear infinite'}}/>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:20,letterSpacing:8,color:C.cream}}>Building Gallery</div>
+          <div style={{fontSize:10,color:C.dim,letterSpacing:2}}>Placing {plist.length} artworks across 3 wings</div>
+        </div>
+      )}
+
+      <div style={{position:'absolute',top:0,left:0,right:0,zIndex:10,padding:'14px 22px',
+        display:'flex',alignItems:'center',justifyContent:'space-between',
+        background:'linear-gradient(to bottom,rgba(5,4,2,0.92),transparent)',pointerEvents:'none'}}>
+        <div style={{fontFamily:'Cormorant Garamond',fontSize:20,letterSpacing:8,color:C.cream,fontWeight:300}}>
+          GAMAL - 3D SHOWROOM
+        </div>
+        <div style={{fontSize:11,letterSpacing:3,color:selCount===5?C.gold:C.dim,
+          animation:selCount===5?'pulse 1.5s infinite':'none'}}>
+          {selCount}/5 SELECTED
+        </div>
+        <div style={{display:'flex',gap:8,pointerEvents:'auto'}}>
+          <button onClick={onBack} style={{background:'rgba(5,4,2,0.8)',border:`1px solid ${C.border}`,
+            color:C.dim,padding:'7px 14px',fontSize:10,letterSpacing:2}}>Back to Browse</button>
+          {selCount>0&&(
+            <button onClick={onProceed} style={{
+              background:`linear-gradient(135deg,${C.goldD},${C.gold})`,border:'none',
+              color:C.bg,padding:'7px 18px',fontSize:10,letterSpacing:2}}>
+              Enter Exhibition
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div style={{position:'absolute',right:16,top:'50%',transform:'translateY(-50%)',
+        display:'flex',flexDirection:'column',gap:5,zIndex:10}}>
+        {WINGS.map((w,i)=>(
+          <button key={i} onClick={()=>changeLevel(i)} style={{
+            background:level===i?`${C.gold}18`:'rgba(5,4,2,0.85)',
+            border:`1px solid ${level===i?C.gold:C.border}`,
+            color:level===i?C.gold:C.dim,
+            padding:'8px 12px',fontSize:9,letterSpacing:2,whiteSpace:'nowrap',
+          }}>{w}</button>
+        ))}
+      </div>
+
+      {/* ── Magnifier zoom widget ── */}
+      <div style={{position:'absolute',bottom:16,right:16,zIndex:10,
+        display:'flex',flexDirection:'column',alignItems:'center',gap:0,
+        background:'rgba(5,4,2,0.88)',border:`1px solid ${C.border}`,
+      }}>
+        {/* Header */}
+        <div style={{padding:'6px 14px',borderBottom:`1px solid ${C.border}`,
+          fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',
+          display:'flex',alignItems:'center',gap:6,width:'100%',justifyContent:'center'}}>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={C.goldD} strokeWidth="2.5">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+          Zoom
+        </div>
+        {/* + button */}
+        <button onClick={zoomIn} style={{
+          width:48,height:38,background:'transparent',border:'none',
+          borderBottom:`1px solid ${C.border}`,color:C.cream,fontSize:20,
+          display:'flex',alignItems:'center',justifyContent:'center',
+          transition:'background 0.15s',
+        }}
+          onMouseEnter={e=>e.currentTarget.style.background=`${C.gold}18`}
+          onMouseLeave={e=>e.currentTarget.style.background='transparent'}
+          title="Zoom in (scroll up)">
+          +
+        </button>
+        {/* Level indicator */}
+        <div style={{width:48,height:30,display:'flex',alignItems:'center',justifyContent:'center',
+          fontSize:9,color:C.dim,borderBottom:`1px solid ${C.border}`,letterSpacing:1}}>
+          {Math.round((90-zoomLevel)/70*100)}%
+        </div>
+        {/* – button */}
+        <button onClick={zoomOut} style={{
+          width:48,height:38,background:'transparent',border:'none',
+          borderBottom:`1px solid ${C.border}`,color:C.cream,fontSize:20,
+          display:'flex',alignItems:'center',justifyContent:'center',
+          transition:'background 0.15s',
+        }}
+          onMouseEnter={e=>e.currentTarget.style.background=`${C.gold}18`}
+          onMouseLeave={e=>e.currentTarget.style.background='transparent'}
+          title="Zoom out (scroll down)">
+          −
+        </button>
+        {/* Reset */}
+        <button onClick={zoomReset} style={{
+          width:48,height:28,background:'transparent',border:'none',
+          color:C.dim,fontSize:9,letterSpacing:1,
+          transition:'background 0.15s',
+        }}
+          onMouseEnter={e=>e.currentTarget.style.background=`${C.gold}10`}
+          onMouseLeave={e=>e.currentTarget.style.background='transparent'}
+          title="Reset zoom">
+          1:1
+        </button>
+      </div>
+
+      <div style={{position:'absolute',bottom:16,left:18,zIndex:10,fontSize:9,
+        color:C.dimmer,letterSpacing:1.5,lineHeight:2.2}}>
+        WASD / Arrow keys: move &nbsp;|&nbsp; Drag mouse: look around &nbsp;|&nbsp; Scroll: zoom in/out<br/>
+        Click a painting to select it (up to 5)
+      </div>
+
+      {selCount>0&&(
+        <div style={{position:'absolute',bottom:14,right:16,display:'flex',gap:6,
+          alignItems:'flex-end',zIndex:10}}>
+          {selected.map(p=>(
+            <div key={p.id} onClick={()=>onToggle(p)} title={'Remove: '+p.title}
+              style={{width:42,height:54,cursor:'pointer',position:'relative',
+                background:`linear-gradient(135deg,hsl(${p.hue},${p.sat}%,${p.lgt}%),hsl(${(p.hue+30)%360},${p.sat}%,${p.lgt+10}%))`,
+                border:`2px solid ${C.gold}`,boxShadow:`0 0 12px ${C.gold}55`}}>
+              <div style={{position:'absolute',top:-5,right:-5,width:14,height:14,
+                background:C.gold,borderRadius:'50%',display:'flex',alignItems:'center',
+                justifyContent:'center',fontSize:8,color:C.bg,fontWeight:700}}>x</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tooltip&&(
+        <div style={{position:'fixed',left:tooltip.x+14,top:tooltip.y-44,zIndex:100,
+          background:'rgba(8,6,4,0.96)',border:`1px solid ${C.border}`,
+          padding:'8px 12px',pointerEvents:'none',animation:'fadeIn 0.12s ease'}}>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:13,color:C.cream}}>{tooltip.p.title}</div>
+          <div style={{fontSize:9,color:C.dim,letterSpacing:2,marginTop:2}}>From ${tooltip.p.basePrice} - Click to select</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════
+   PHASE 3 — EXHIBITION
+════════════════════════════════════════════════════ */
+function ExhibitionPhase({selected,onProceed,onBack}) {
+  const [lighting,setLighting]=useState('spotlight');
+  const [volume,setVolume]=useState(45);
+  const [focus,setFocus]=useState(null);
+  const LM={
+    spotlight:{bg:'radial-gradient(ellipse 80% 60% at 50% 110%,#2a1e08,#0a0804 40%,#040302 75%)',beam:'rgba(255,240,180,0.09)',icon:'Spotlight'},
+    sunlight: {bg:'radial-gradient(ellipse 100% 55% at 50% -5%,#4a3010,#1e1205 35%,#050200 80%)',beam:'rgba(255,210,90,0.12)',icon:'Sunlight'},
+    moonlight:{bg:'radial-gradient(ellipse 80% 50% at 50% -10%,#0c1225,#05080f 40%,#020305 80%)',beam:'rgba(160,185,255,0.05)',icon:'Moonlight'},
+  };
+  const lm=LM[lighting];
+  const show=selected.length>0?selected:allPaintings.slice(0,4);
+
+  return(
+    <div style={{height:'100vh',display:'flex',flexDirection:'column',background:'#030202',overflow:'hidden'}}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
+        padding:'12px 24px',borderBottom:`1px solid ${C.border}`,background:'rgba(3,2,2,0.97)',flexShrink:0}}>
+        <div style={{display:'flex',alignItems:'center',gap:14}}>
+          <button onClick={onBack} style={{background:'transparent',border:`1px solid ${C.border}`,
+            color:C.dim,padding:'5px 12px',fontSize:9,letterSpacing:2}}>Back</button>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:17,letterSpacing:6,color:C.cream,fontWeight:300}}>PRIVATE EXHIBITION</div>
+        </div>
+        <div style={{display:'flex',gap:5}}>
+          {Object.entries(LM).map(([key,val])=>(
+            <button key={key} onClick={()=>setLighting(key)} style={{
+              background:lighting===key?`${C.gold}18`:'transparent',
+              border:`1px solid ${lighting===key?C.gold:C.border}`,
+              color:lighting===key?C.gold:C.dim,
+              padding:'6px 13px',fontSize:10,letterSpacing:2,
+            }}>{val.icon}</button>
+          ))}
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:16}}>
+          <div style={{display:'flex',alignItems:'center',gap:7}}>
+            <span style={{fontSize:11}}>Music:</span>
+            <input type="range" min={0} max={100} value={volume}
+              onChange={e=>setVolume(+e.target.value)} style={{width:65}}/>
+            <span style={{fontSize:10,color:C.dimmer,width:24}}>{volume}%</span>
+          </div>
+          <button onClick={onProceed} style={{
+            background:`linear-gradient(135deg,${C.goldD},${C.gold})`,border:'none',
+            color:C.bg,padding:'8px 16px',fontSize:10,letterSpacing:2}}>Visualize in Room</button>
+        </div>
+      </div>
+
+      <div style={{flex:1,position:'relative',background:lm.bg,
+        display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
+        <div style={{position:'absolute',bottom:'22%',left:0,right:0,height:1,
+          background:`linear-gradient(to right,transparent,${C.dimmer}30,transparent)`}}/>
+        <div style={{display:'flex',gap:show.length>3?14:28,alignItems:'flex-end',
+          paddingBottom:'18%',position:'relative',zIndex:2}}>
+          {show.map((p,i)=>{
+            const f=focus===i; const h=f?305:215; const w=h*.77;
+            return(
+              <div key={p.id} onClick={()=>setFocus(f?null:i)}
+                style={{cursor:'pointer',display:'flex',flexDirection:'column',
+                  alignItems:'center',transition:'all 0.5s cubic-bezier(0.25,0.46,0.45,0.94)'}}>
+                <div style={{width:w*1.4,height:130,marginBottom:-4,
+                  background:`linear-gradient(to bottom,${lm.beam},transparent)`,
+                  clipPath:'polygon(20% 0%,80% 0%,100% 100%,0% 100%)',pointerEvents:'none'}}/>
+                <div style={{
+                  width:w,height:h,transition:'all 0.5s',
+                  background:`linear-gradient(145deg,hsl(${p.hue},${p.sat}%,${p.lgt}%),hsl(${(p.hue+35)%360},${p.sat+8}%,${p.lgt+18}%),hsl(${(p.hue-25+360)%360},${p.sat}%,${p.lgt-4}%))`,
+                  border:`2px solid hsl(${p.hue},${p.sat-15}%,${p.lgt+18}%)`,
+                  outline:f?`2px solid ${C.gold}`:'none',outlineOffset:5,
+                  boxShadow:`0 0 55px 18px ${lm.beam},0 20px 55px rgba(0,0,0,0.65)`,
+                }}>
+                  <div style={{position:'absolute',inset:8,border:'1px solid rgba(255,255,255,0.06)'}}/>
+                </div>
+                <div style={{marginTop:12,textAlign:'center'}}>
+                  <div style={{fontFamily:'Cormorant Garamond',fontSize:f?13:10,
+                    color:f?C.cream:C.dim,letterSpacing:1,transition:'all 0.4s'}}>{p.title}</div>
+                  {f&&<div style={{fontSize:10,color:C.gold,letterSpacing:2,marginTop:3,animation:'fadeIn 0.3s ease'}}>From ${p.basePrice}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {volume>0&&(
+          <div style={{position:'absolute',bottom:14,left:22,fontSize:9,color:C.dimmer,letterSpacing:2,display:'flex',gap:6,alignItems:'center'}}>
+            <span style={{animation:'pulse 2s infinite'}}>note</span> Classical accompaniment
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════
+   PHASE 4 — ROOM SIM
+════════════════════════════════════════════════════ */
+function RoomSimPhase({selected,onBack}) {
+  const show=selected.length>0?selected:allPaintings.slice(0,3);
+  const [roomImg,setRoomImg]=useState(null);
+  const [active,setActive]=useState(show[0]);
+  const [size,setSize]=useState('m');
+  const [finish,setFinish]=useState('canvas');
+  const [frame,setFrame]=useState('gold');
+  const [pos,setPos]=useState({x:50,y:38});
+  const [dragging,setDragging]=useState(false);
+  const [origin,setOrigin]=useState({x:0,y:0,px:50,py:38});
+  const cRef=useRef(null);
+
+  const sz=SIZES.find(s=>s.id===size);
+  const fr=FRAMES.find(f=>f.id===frame);
+  const fn=FINISHES.find(f=>f.id===finish);
+  const total=active?Math.round(active.basePrice*sz.mult)+fr.price+(finish==='metal'?60:0):0;
+  const SCALE={xs:72,s:105,m:148,l:188,xl:225,os:262,ms:328};
+  const pW=SCALE[size]; const pH=Math.round(pW*1.32);
+
+  const handleUpload=e=>{
+    const f=e.target.files[0];if(!f)return;
+    const r=new FileReader();r.onload=ev=>setRoomImg(ev.target.result);r.readAsDataURL(f);
+  };
+  const onMD=e=>{e.preventDefault();setDragging(true);setOrigin({x:e.clientX,y:e.clientY,px:pos.x,py:pos.y});};
+  const onMM=e=>{
+    if(!dragging||!cRef.current)return;
+    const rect=cRef.current.getBoundingClientRect();
+    setPos({
+      x:Math.max(5,Math.min(95,origin.px+(e.clientX-origin.x)/rect.width*100)),
+      y:Math.max(5,Math.min(92,origin.py+(e.clientY-origin.y)/rect.height*100)),
+    });
+  };
+  const onMU=()=>setDragging(false);
+  const fBorder=fr.color==='transparent'?'none':`12px solid ${fr.color}`;
+  const fShadow=frame==='gold'?`0 0 0 2px #7a5a1e,0 0 0 3px ${C.gold}`:frame==='none'?'':` 0 0 0 1px ${fr.color}60`;
+
+  return(
+    <div style={{display:'flex',height:'100vh',background:C.bg,overflow:'hidden'}}>
+      <aside style={{width:265,background:C.bg2,borderRight:`1px solid ${C.border}`,
+        padding:'18px 15px',overflowY:'auto',flexShrink:0,display:'flex',flexDirection:'column'}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:18}}>
+          <button onClick={onBack} style={{background:'transparent',border:`1px solid ${C.border}`,
+            color:C.dim,padding:'4px 10px',fontSize:9,letterSpacing:2}}>Back</button>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:16,letterSpacing:4,color:C.cream}}>ROOM VISUALIZER</div>
+        </div>
+
+        <div style={{marginBottom:18}}>
+          <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Your Room</div>
+          <label style={{display:'block',border:`1px dashed ${C.border}`,padding:'12px',
+            textAlign:'center',cursor:'pointer',color:C.dim,fontSize:10,letterSpacing:1,lineHeight:1.8}}>
+            <input type="file" accept="image/*" onChange={handleUpload} style={{display:'none'}}/>
+            {roomImg?'Photo loaded - click to change':'+ Upload your room photo'}
+          </label>
+        </div>
+
+        <div style={{marginBottom:18}}>
+          <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Painting</div>
+          {show.map(p=>(
+            <button key={p.id} onClick={()=>setActive(p)} style={{
+              display:'flex',width:'100%',marginBottom:4,gap:8,alignItems:'center',textAlign:'left',
+              background:active?.id===p.id?`${C.gold}14`:'transparent',
+              border:`1px solid ${active?.id===p.id?C.gold:C.border}`,
+              color:active?.id===p.id?C.cream:C.dim,
+              padding:'7px 10px',fontFamily:'Cormorant Garamond',fontSize:12,
+            }}>
+              <div style={{width:18,height:22,flexShrink:0,
+                background:`linear-gradient(135deg,hsl(${p.hue},${p.sat}%,${p.lgt}%),hsl(${(p.hue+30)%360},${p.sat}%,${p.lgt+10}%))`}}/>
+              {p.title}
+            </button>
+          ))}
+        </div>
+
+        <div style={{marginBottom:18}}>
+          <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Size - {sz.dims}</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:4}}>
+            {SIZES.map(s=>(
+              <button key={s.id} onClick={()=>setSize(s.id)} title={s.dims} style={{
+                background:size===s.id?`${C.gold}20`:'transparent',
+                border:`1px solid ${size===s.id?C.gold:C.border}`,
+                color:size===s.id?C.gold:C.dim,padding:'6px 2px',fontSize:9,
+              }}>{s.label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{marginBottom:18}}>
+          <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Finish</div>
+          {FINISHES.map(f=>(
+            <button key={f.id} onClick={()=>setFinish(f.id)} style={{
+              display:'block',width:'100%',marginBottom:4,textAlign:'left',
+              background:finish===f.id?`${C.gold}14`:'transparent',
+              border:`1px solid ${finish===f.id?C.gold:C.border}`,
+              color:finish===f.id?C.cream:C.dim,padding:'7px 10px',fontSize:10,
+            }}>{f.label} <span style={{fontSize:9,opacity:.5}}>- {f.desc}</span></button>
+          ))}
+        </div>
+
+        <div style={{marginBottom:18}}>
+          <div style={{fontSize:9,letterSpacing:3,color:C.goldD,textTransform:'uppercase',marginBottom:8}}>Frame - {fr.label}</div>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+            {FRAMES.map(f=>(
+              <div key={f.id} onClick={()=>setFrame(f.id)} title={f.label} style={{
+                width:32,height:32,cursor:'pointer',
+                background:f.color==='transparent'?C.bg3:f.color,
+                border:`2px solid ${frame===f.id?C.gold:C.border}`,
+                outline:frame===f.id?`1px solid ${C.gold}`:'none',outlineOffset:2,
+                display:'flex',alignItems:'center',justifyContent:'center',
+              }}>
+                {f.color==='transparent'&&<span style={{fontSize:9,color:C.dim}}>none</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {active&&(
+          <div style={{borderTop:`1px solid ${C.border}`,paddingTop:14,marginTop:'auto'}}>
+            <div style={{fontSize:9,letterSpacing:3,color:C.goldD,marginBottom:4}}>TOTAL</div>
+            <div style={{fontFamily:'Cormorant Garamond',fontSize:30,color:C.gold,lineHeight:1}}>${total.toLocaleString()}</div>
+            <div style={{fontSize:9,color:C.dimmer,marginBottom:12,marginTop:3}}>
+              {sz.dims} - {fn.label}{fr.price>0?` + $${fr.price} frame`:''}
+            </div>
+            <button style={{width:'100%',background:`linear-gradient(135deg,${C.goldD},${C.gold})`,
+              border:'none',color:C.bg,padding:'13px',
+              fontFamily:'Cormorant Garamond',fontSize:13,letterSpacing:4,fontWeight:600,marginBottom:5}}>
+              ADD TO CART
+            </button>
+            <button style={{width:'100%',background:'transparent',border:`1px solid ${C.border}`,
+              color:C.dim,padding:'8px',fontSize:10,letterSpacing:2}}>SAVE FOR LATER</button>
+          </div>
+        )}
+      </aside>
+
+      <main ref={cRef} style={{flex:1,position:'relative',overflow:'hidden',background:'#0a0908',userSelect:'none'}}
+        onMouseMove={onMM} onMouseUp={onMU} onMouseLeave={onMU}>
+        {roomImg?(
+          <img src={roomImg} alt="room" draggable={false}
+            style={{width:'100%',height:'100%',objectFit:'cover',display:'block',pointerEvents:'none'}}/>
+        ):(
+          <div style={{width:'100%',height:'100%',position:'relative',overflow:'hidden'}}>
+            <div style={{position:'absolute',top:0,left:0,right:0,bottom:'36%',background:'linear-gradient(170deg,#1c1916,#141210)'}}/>
+            <div style={{position:'absolute',bottom:0,left:0,right:0,height:'36%',background:'linear-gradient(to top,#1a1410,#0e0c09)'}}/>
+            <div style={{position:'absolute',bottom:'36%',left:0,right:0,height:1,background:C.dimmer}}/>
+            <div style={{position:'absolute',top:'10%',left:'16%',width:110,height:150,
+              background:'linear-gradient(135deg,#1e2a3a,#0a1018)',border:`1px solid ${C.dimmer}`,
+              display:'grid',gridTemplateColumns:'1fr 1fr',gap:2,padding:2}}>
+              {[0,1,2,3].map(i=><div key={i} style={{background:'#0d1520'}}/>)}
+            </div>
+            <div style={{position:'absolute',top:10,left:12,fontSize:9,color:C.dimmer,letterSpacing:2}}>
+              DEMO ROOM - Upload your own photo via sidebar
+            </div>
+          </div>
+        )}
+        {active&&(
+          <div onMouseDown={onMD} style={{
+            position:'absolute',left:`${pos.x}%`,top:`${pos.y}%`,transform:'translate(-50%,-50%)',
+            width:pW,height:pH,cursor:dragging?'grabbing':'grab',zIndex:10,
+            background:`linear-gradient(145deg,hsl(${active.hue},${active.sat}%,${active.lgt}%),hsl(${(active.hue+35)%360},${active.sat+5}%,${active.lgt+15}%),hsl(${(active.hue-20+360)%360},${active.sat}%,${active.lgt-5}%))`,
+            border:fBorder,
+            boxShadow:`${fShadow},0 28px 80px rgba(0,0,0,0.8),0 8px 24px rgba(0,0,0,0.5)`,
+          }}>
+            <div style={{position:'absolute',bottom:-30,left:'50%',transform:'translateX(-50%)',whiteSpace:'nowrap',pointerEvents:'none'}}>
+              <div style={{fontFamily:'Cormorant Garamond',fontSize:11,color:C.dim,letterSpacing:1,textAlign:'center'}}>{active.title}</div>
+            </div>
+          </div>
+        )}
+        {!dragging&&(
+          <div style={{position:'absolute',bottom:12,left:'50%',transform:'translateX(-50%)',
+            background:'rgba(0,0,0,0.6)',padding:'5px 14px',
+            fontSize:9,color:C.dimmer,letterSpacing:2,whiteSpace:'nowrap'}}>
+            DRAG PAINTING TO POSITION
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════
+   ROOT
+════════════════════════════════════════════════════ */
+export default function GalilArt() {
+  const [phase,setPhase]=useState('browse');
+  const [plist,setPlist]=useState(allPaintings);
+  const [selected,setSelected]=useState([]);
+
+  const togglePainting=p=>setSelected(prev=>{
+    if(prev.find(x=>x.id===p.id))return prev.filter(x=>x.id!==p.id);
+    if(prev.length>=5)return prev;
+    return [...prev,p];
+  });
+
+  const enterShowroom=filtered=>{
+    setPlist(filtered.length>0?filtered:allPaintings);
+    setSelected([]);
+    setPhase('showroom');
+  };
+
+  return(
+    <div style={{background:C.bg}}>
+      <GlobalStyle/>
+      {phase==='browse'     && <BrowsePhase onEnterShowroom={enterShowroom}/>}
+      {phase==='showroom'   && <ShowroomPhase paintings={plist} selected={selected} onToggle={togglePainting} onProceed={()=>setPhase('exhibition')} onBack={()=>setPhase('browse')}/>}
+      {phase==='exhibition' && <ExhibitionPhase selected={selected} onProceed={()=>setPhase('roomsim')} onBack={()=>setPhase('showroom')}/>}
+      {phase==='roomsim'    && <RoomSimPhase selected={selected} onBack={()=>setPhase('exhibition')}/>}
+    </div>
+  );
+}

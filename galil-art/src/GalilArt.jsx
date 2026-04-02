@@ -36,9 +36,9 @@ const SIZES = [
   {id:'ms',label:'MS',dims:'30x48"',mult:5.5},
 ];
 const FINISHES = [
-  {id:'canvas',label:'Full touch',desc:'Rich texture, archival'},
+  {id:'canvas',label:'Gallery Canvas',desc:'Rich texture, archival'},
   {id:'print', label:'Fine Art Print', desc:'Ultra-sharp, archival paper'},
-  {id:'metal', label:'Original', desc:'Luminous, contemporary'},
+  {id:'metal', label:'Aluminum Metal', desc:'Luminous, contemporary'},
 ];
 const FRAMES = [
   {id:'none',   label:'No Frame',     color:'transparent',price:0},
@@ -104,6 +104,210 @@ function makeTex(p) {
   return new THREE.CanvasTexture(c);
 }
 
+/* ── STONE WALL TEXTURE ── */
+function makeStoneTex(seed=1) {
+  const S=512, T=256;
+  const c=document.createElement('canvas'); c.width=S; c.height=T;
+  const ctx=c.getContext('2d');
+  const rng=(x,y)=>((seed*374761+x*1664525+y*214013)&0x7FFFFFFF)/0x7FFFFFFF;
+
+  // Base mortar color
+  ctx.fillStyle='#0f0d0b'; ctx.fillRect(0,0,S,T);
+
+  const BW=96, BH=46; // brick size in pixels
+  for(let row=0; row<Math.ceil(T/BH)+1; row++) {
+    const off=(row%2)*(BW*0.55);
+    for(let col=0; col<Math.ceil(S/BW)+1; col++) {
+      const x=col*BW-off, y=row*BH;
+      const br=22+Math.floor(rng(col+row*31,seed+7)*14);
+      ctx.fillStyle=`rgb(${br+3},${br+1},${br-1})`;
+      ctx.fillRect(x+3,y+3,BW-6,BH-6);
+      // intra-stone variation blobs
+      for(let n=0;n<5;n++){
+        const nx=x+4+rng(n+col*7,row)*Math.max(0,BW-10);
+        const ny=y+4+rng(n+col*3,row+11)*Math.max(0,BH-10);
+        const nr=2+rng(n,col+row*3)*9;
+        ctx.fillStyle=`rgba(0,0,0,${0.08+rng(n+20,col)*0.14})`;
+        ctx.beginPath(); ctx.ellipse(nx,ny,nr,nr*0.55,rng(n,row)*Math.PI,0,Math.PI*2); ctx.fill();
+      }
+      // subtle highlight top edge
+      ctx.fillStyle=`rgba(255,245,220,0.04)`;
+      ctx.fillRect(x+3,y+3,BW-6,3);
+    }
+  }
+  // Mortar grid lines
+  ctx.strokeStyle='rgba(0,0,0,0.55)'; ctx.lineWidth=3;
+  for(let row=0;row<Math.ceil(T/BH)+1;row++){
+    const off=(row%2)*(BW*0.55);
+    ctx.beginPath(); ctx.moveTo(0,row*BH); ctx.lineTo(S,row*BH); ctx.stroke();
+    for(let col=0;col<Math.ceil(S/BW)+2;col++){
+      const x=col*BW-off;
+      ctx.beginPath(); ctx.moveTo(x,row*BH); ctx.lineTo(x,(row+1)*BH); ctx.stroke();
+    }
+  }
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  return tex;
+}
+
+/* ── FLAGSTONE FLOOR TEXTURE ── */
+function makeFlagTex() {
+  const S=512, T=512;
+  const c=document.createElement('canvas'); c.width=S; c.height=T;
+  const ctx=c.getContext('2d');
+  const rng=(x,y)=>((x*1664525+y*214013+8675309)&0x7FFFFFFF)/0x7FFFFFFF;
+  ctx.fillStyle='#0a0908'; ctx.fillRect(0,0,S,T);
+  // Irregular stone slabs
+  const slabs=[
+    [0,0,190,185],[190,0,350,185],[350,0,512,185],
+    [0,185,140,370],[140,185,310,370],[310,185,512,370],
+    [0,370,220,512],[220,370,512,512],
+  ];
+  slabs.forEach((s,i)=>{
+    const b=17+Math.floor(rng(i,3)*11);
+    ctx.fillStyle=`rgb(${b+2},${b},${b-2})`;
+    ctx.fillRect(s[0]+4,s[1]+4,s[2]-s[0]-8,s[3]-s[1]-8);
+    // noise
+    for(let n=0;n<6;n++){
+      const nx=s[0]+4+rng(n,i)*(s[2]-s[0]-12);
+      const ny=s[1]+4+rng(n+10,i)*(s[3]-s[1]-12);
+      ctx.fillStyle=`rgba(0,0,0,${0.06+rng(n+5,i)*0.1})`;
+      ctx.beginPath(); ctx.ellipse(nx,ny,6+rng(n,i+2)*18,4+rng(n+1,i)*12,rng(n,i)*Math.PI,0,Math.PI*2); ctx.fill();
+    }
+    // worn highlight
+    ctx.fillStyle='rgba(255,240,200,0.025)';
+    ctx.fillRect(s[0]+4,s[1]+4,s[2]-s[0]-8,5);
+  });
+  ctx.strokeStyle='rgba(0,0,0,0.6)'; ctx.lineWidth=7;
+  slabs.forEach(s=>{ ctx.strokeRect(s[0],s[1],s[2]-s[0],s[3]-s[1]); });
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  return tex;
+}
+
+/* ── CHANDELIER BUILDER ── */
+function buildChandelier(scene, cx, cy, cz, scale=1) {
+  const brass =new THREE.MeshPhongMaterial({color:0xc8960c,emissive:0x1a0800,shininess:90});
+  const darkM =new THREE.MeshPhongMaterial({color:0x2a2010,shininess:10});
+  const waxM  =new THREE.MeshPhongMaterial({color:0xf0ead8,shininess:5});
+  const flameM=new THREE.MeshPhongMaterial({color:0xffb030,emissive:0xff5500,emissiveIntensity:1.4,shininess:0});
+
+  const add=(mesh,x=0,y=0,z=0)=>{ mesh.position.set(cx+x,cy+y,cz+z); scene.add(mesh); };
+
+  // Ceiling rose plate
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.15*scale,0.13*scale,0.08,10),darkM),0,0,0);
+
+  // Chain segments
+  for(let i=0;i<10;i++){
+    const link=new THREE.Mesh(new THREE.CylinderGeometry(0.016*scale,0.016*scale,0.08*scale,6),darkM);
+    add(link,0,-0.05-i*0.08*scale,0);
+  }
+
+  const chainBot=-0.05-9*0.08*scale-0.04*scale; // y of bottom of chain
+
+  // Outer crown ring
+  const crown=new THREE.Mesh(new THREE.TorusGeometry(0.6*scale,0.04*scale,8,36),brass);
+  crown.rotation.x=Math.PI/2; add(crown,0,chainBot,0);
+
+  // Inner decorative ring
+  const inner=new THREE.Mesh(new THREE.TorusGeometry(0.3*scale,0.028*scale,8,24),brass);
+  inner.rotation.x=Math.PI/2; add(inner,0,chainBot+0.06*scale,0);
+
+  // Vertical struts connecting outer to inner (4)
+  for(let i=0;i<4;i++){
+    const a=(i/4)*Math.PI*2;
+    const strut=new THREE.Mesh(new THREE.CylinderGeometry(0.012*scale,0.012*scale,0.22*scale,5),brass);
+    strut.rotation.z=Math.PI/2; strut.rotation.y=-a;
+    add(strut, Math.sin(a)*0.45*scale, chainBot+0.03*scale, Math.cos(a)*0.45*scale);
+  }
+
+  // Center pendant drop
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(0.09*scale,12,12),brass);
+  add(ball,0,chainBot-0.18*scale,0);
+  const cone=new THREE.Mesh(new THREE.CylinderGeometry(0,0.06*scale,0.14*scale,10),brass);
+  add(cone,0,chainBot-0.07*scale,0);
+
+  // Arms + candles (8)
+  const ARM=8;
+  const candleLights=[];
+  for(let i=0;i<ARM;i++){
+    const a=(i/ARM)*Math.PI*2;
+    const R=0.58*scale;
+    const ax=Math.sin(a)*R, az=Math.cos(a)*R;
+    const ay=chainBot-0.02*scale;
+
+    // Curved arm — simulate with 2 segments
+    const arm1=new THREE.Mesh(new THREE.CylinderGeometry(0.012*scale,0.012*scale,R*0.6,5),brass);
+    arm1.rotation.z=(Math.PI/2)+0.15; arm1.rotation.y=-a;
+    add(arm1,Math.sin(a)*R*0.28,ay+0.05*scale,Math.cos(a)*R*0.28);
+
+    const arm2=new THREE.Mesh(new THREE.CylinderGeometry(0.01*scale,0.01*scale,R*0.55,5),brass);
+    arm2.rotation.z=(Math.PI/2)-0.2; arm2.rotation.y=-a;
+    add(arm2,Math.sin(a)*R*0.78,ay+0.1*scale,Math.cos(a)*R*0.78);
+
+    // Bobeche (drip cup)
+    const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.055*scale,0.038*scale,0.04*scale,12),brass);
+    add(cup,ax,ay+0.14*scale,az);
+
+    // Candle wax
+    const candle=new THREE.Mesh(new THREE.CylinderGeometry(0.022*scale,0.022*scale,0.2*scale,8),waxM);
+    add(candle,ax,ay+0.25*scale,az);
+
+    // Flame teardrop
+    const flame=new THREE.Mesh(new THREE.SphereGeometry(0.022*scale,8,8),flameM);
+    flame.scale.y=1.8; add(flame,ax,ay+0.37*scale,az);
+
+    // Each candle gets a small warm light
+    const pl=new THREE.PointLight(0xffaa40,0.7*scale,4*scale);
+    pl.position.set(cx+ax,cy+ay+0.4*scale,cz+az);
+    scene.add(pl); candleLights.push(pl);
+  }
+
+  // Main chandelier fill light (strong, centered)
+  const mainLight=new THREE.PointLight(0xffcc60,2.8*scale,16*scale);
+  mainLight.position.set(cx,cy+chainBot,cz);
+  scene.add(mainLight);
+
+  return {mainLight, candleLights};
+}
+
+/* ── WALL SCONCE BUILDER ── */
+function buildSconce(scene,x,y,z,facingX=0,facingZ=1){
+  const brass=new THREE.MeshPhongMaterial({color:0xc09010,emissive:0x0d0500,shininess:70});
+  const waxM =new THREE.MeshPhongMaterial({color:0xeee5d0,shininess:4});
+  const flameM=new THREE.MeshPhongMaterial({color:0xffb030,emissive:0xff4400,emissiveIntensity:1.3});
+
+  // Back plate (pressed against wall)
+  const plate=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.28,0.04),
+    new THREE.MeshPhongMaterial({color:0x221c10,shininess:10}));
+  plate.position.set(x,y,z); scene.add(plate);
+
+  // Arm projecting outward
+  const armLen=0.24;
+  const ex=x+facingX*armLen, ez=z+facingZ*armLen;
+  const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.013,0.013,armLen,6),brass);
+  arm.rotation.z=Math.atan2(facingZ,facingX)*(facingX!==0?1:0);
+  arm.rotation.x=facingZ!==0?Math.PI/2:0;
+  arm.position.set((x+ex)/2,y,(z+ez)/2); scene.add(arm);
+
+  // Bobeche cup
+  const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.048,0.032,0.04,10),brass);
+  cup.position.set(ex,y+0.02,ez); scene.add(cup);
+
+  // Candle
+  const candle=new THREE.Mesh(new THREE.CylinderGeometry(0.019,0.019,0.15,8),waxM);
+  candle.position.set(ex,y+0.115,ez); scene.add(candle);
+
+  // Flame
+  const flame=new THREE.Mesh(new THREE.SphereGeometry(0.018,8,8),flameM);
+  flame.scale.y=1.7; flame.position.set(ex,y+0.21,ez); scene.add(flame);
+
+  // Light
+  const pl=new THREE.PointLight(0xffaa40,1.4,5.5);
+  pl.position.set(ex,y+0.24,ez); scene.add(pl);
+  return pl;
+}
+
 /* ════════════════════════════════════════════════════
    PHASE 1 — BROWSE
 ════════════════════════════════════════════════════ */
@@ -149,7 +353,7 @@ function BrowsePhase({onEnterShowroom}) {
     <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg,overflow:'hidden'}}>
       <header style={{background:C.bg2,borderBottom:`1px solid ${C.border}`,height:58,
         display:'flex',alignItems:'center',padding:'0 24px',gap:20,flexShrink:0}}>
-        <div style={{fontFamily:'Cormorant Garamond',fontSize:24,letterSpacing:10,color:C.cream,fontWeight:300}}>GAMAL</div>
+        <div style={{fontFamily:'Cormorant Garamond',fontSize:24,letterSpacing:10,color:C.cream,fontWeight:300}}>GALIL</div>
         <div style={{width:1,height:26,background:C.border}}/>
         <button onClick={()=>onEnterShowroom(filtered)} style={{
           background:`linear-gradient(135deg,${C.goldD},${C.gold})`,
@@ -255,17 +459,20 @@ function BrowsePhase({onEnterShowroom}) {
    4. yaw=PI so camera looks down the corridor on entry
    5. 300ms delay before starting loop — DOM fully settled
 ════════════════════════════════════════════════════ */
-function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
+function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack,sensitivity,setSensitivity}) {
   const mountRef=useRef(null);
   const stateRef=useRef({});
   const selRef=useRef(selected);
+  const sensRef=useRef(sensitivity); // live ref so animation/event handlers don't need re-binding
   const [level,setLevel]=useState(0);
   const [loading,setLoading]=useState(true);
   const [tooltip,setTooltip]=useState(null);
   const [selCount,setSelCount]=useState(0);
-  const [zoomLevel,setZoomLevel]=useState(72); // mirrors stateRef.fov for UI display
+  const [zoomLevel,setZoomLevel]=useState(72);
 
-  // Zoom helpers called from UI buttons
+  // Keep sensRef in sync whenever the slider moves
+  useEffect(()=>{ sensRef.current=sensitivity; },[sensitivity]);
+
   const zoomIn =()=>{ const nf=Math.max(20,stateRef.current.fov-15); stateRef.current.fov=nf; setZoomLevel(nf); };
   const zoomOut=()=>{ const nf=Math.min(90,stateRef.current.fov+15); stateRef.current.fov=nf; setZoomLevel(nf); };
   const zoomReset=()=>{ stateRef.current.fov=72; setZoomLevel(72); };
@@ -301,37 +508,111 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
     el.appendChild(renderer.domElement);
     renderer.domElement.style.display='block';
 
-    /* FIX 2 — DoubleSide: walls visible from inside the room */
-    const mkMat=(hex)=>new THREE.MeshLambertMaterial({color:hex,side:THREE.DoubleSide});
-    const wallMat=mkMat(0x1c1814), floorMat=mkMat(0x111009), ceilMat=mkMat(0x0e0d0b);
+    /* ── Castle materials with stone textures ── */
+    const stoneTex=makeStoneTex(42);
+    const flagTex=makeFlagTex();
 
-    /* FIX 3 — Strong ambient so Lambert materials are not black */
-    scene.add(new THREE.AmbientLight(0xfff8f0,2.0));
+    // Walls: repeat so blocks look ~0.7m wide
+    const mkStoneMat=(rX,rY)=>{
+      const t=makeStoneTex(rX*13+rY*7); t.repeat.set(rX,rY);
+      return new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+    };
+    const wallMatL=mkStoneMat(7,2); // long walls
+    const wallMatE=mkStoneMat(3,2); // end walls
+    const ceilMat=new THREE.MeshLambertMaterial({color:0x0d0b09,side:THREE.DoubleSide});
+
+    /* FIX 3 — warm amber ambient — castle torchlight feel */
+    scene.add(new THREE.AmbientLight(0xffe8c0,1.1));
 
     const buildCorridor=(yBase)=>{
       const g=new THREE.Group();
-      const fl=new THREE.Mesh(new THREE.PlaneGeometry(CW,CL),floorMat);
+
+      // Floor — flagstone
+      const flTex=makeFlagTex(); flTex.repeat.set(4,1.4);
+      const fl=new THREE.Mesh(new THREE.PlaneGeometry(CW,CL),
+        new THREE.MeshLambertMaterial({map:flTex,side:THREE.DoubleSide}));
       fl.rotation.x=-Math.PI/2; fl.position.set(0,yBase,0); g.add(fl);
+
+      // Ceiling — ribbed stone look
       const ce=new THREE.Mesh(new THREE.PlaneGeometry(CW,CL),ceilMat);
       ce.rotation.x=Math.PI/2; ce.position.set(0,yBase+CH,0); g.add(ce);
-      const lw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMat);
-      lw.rotation.y=Math.PI/2; lw.position.set(-CW/2,yBase+CH/2,0); g.add(lw);
-      const rw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMat);
-      rw.rotation.y=-Math.PI/2; rw.position.set(CW/2,yBase+CH/2,0); g.add(rw);
-      const fw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMat);
-      fw.position.set(0,yBase+CH/2,-CL/2); g.add(fw);
-      const bw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMat);
-      bw.rotation.y=Math.PI; bw.position.set(0,yBase+CH/2,CL/2); g.add(bw);
-      for(let i=0;i<8;i++){
-        const z=CL/2-(CL/9)*(i+1);
-        const pl=new THREE.PointLight(0xfff0d8,1.4,10);
-        pl.position.set(0,yBase+CH-0.15,z); g.add(pl);
+
+      // Ceiling ribs (cross-vault illusion) — dark thin boxes across ceiling width
+      const ribMat=new THREE.MeshLambertMaterial({color:0x0a0907});
+      for(let r=0;r<6;r++){
+        const z=CL/2-(CL/7)*(r+1);
+        const rib=new THREE.Mesh(new THREE.BoxGeometry(CW,0.06,0.18),ribMat);
+        rib.position.set(0,yBase+CH-0.01,z); g.add(rib);
       }
+      // Longitudinal spine rib
+      const spine=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.06,CL),ribMat);
+      spine.position.set(0,yBase+CH-0.01,0); g.add(spine);
+
+      // Walls — left & right
+      const lw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMatL);
+      lw.rotation.y=Math.PI/2; lw.position.set(-CW/2,yBase+CH/2,0); g.add(lw);
+      const rw=new THREE.Mesh(new THREE.PlaneGeometry(CL,CH),wallMatL);
+      rw.rotation.y=-Math.PI/2; rw.position.set(CW/2,yBase+CH/2,0); g.add(rw);
+
+      // End walls
+      const fw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMatE);
+      fw.position.set(0,yBase+CH/2,-CL/2); g.add(fw);
+      const bw=new THREE.Mesh(new THREE.PlaneGeometry(CW,CH),wallMatE);
+      bw.rotation.y=Math.PI; bw.position.set(0,yBase+CH/2,CL/2); g.add(bw);
+
+      // Stone pilasters (columns against left & right walls)
+      const pilMat=new THREE.MeshLambertMaterial({color:0x201c15});
+      for(let i=0;i<5;i++){
+        const pz=CL/2-(CL/6)*(i+1);
+        [-CW/2+0.08, CW/2-0.08].forEach(px=>{
+          const pil=new THREE.Mesh(new THREE.BoxGeometry(0.18,CH+0.05,0.22),pilMat);
+          pil.position.set(px,yBase+CH/2,pz); g.add(pil);
+          // Pilaster cap
+          const cap=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.12,0.3),pilMat);
+          cap.position.set(px,yBase+CH-0.02,pz); g.add(cap);
+          // Pilaster base
+          const base=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.12,0.3),pilMat);
+          base.position.set(px,yBase+0.06,pz); g.add(base);
+        });
+      }
+
+      // Skirting boards
+      const skirtMat=new THREE.MeshLambertMaterial({color:0x1c1812});
+      [-CW/2+0.01, CW/2-0.01].forEach((sx,si)=>{
+        const sk=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.18,CL),skirtMat);
+        sk.position.set(sx,yBase+0.09,0); sk.rotation.y=si?0:0; g.add(sk);
+      });
+
       return g;
     };
 
     const yBases=[0,4.8,-4.8];
     yBases.forEach(y=>scene.add(buildCorridor(y)));
+
+    /* ── Chandeliers — 3 per corridor wing, only main (y=0) gets full ones ── */
+    const chandelierLights=[];
+    const chandPositions=[-10,-1,8]; // z positions along main corridor
+    chandPositions.forEach(z=>{
+      const cl=buildChandelier(scene,0,CH-0.01,z,0.82);
+      chandelierLights.push(cl.mainLight,...cl.candleLights);
+    });
+    // Upper & lower wings — simpler single point per section
+    [4.8,-4.8].forEach(yB=>{
+      for(let i=0;i<3;i++){
+        const z=-9+i*9;
+        const pl=new THREE.PointLight(0xffcc60,2.2,14);
+        pl.position.set(0,yB+CH-0.3,z); scene.add(pl);
+      }
+    });
+
+    /* ── Wall sconces between pilasters ── */
+    const sconceZ=[-12.5,-7,0,7,12.5];
+    sconceZ.forEach(z=>{
+      // Left wall sconces
+      buildSconce(scene,-CW/2+0.04,2.4,z,0.22,0);
+      // Right wall sconces
+      buildSconce(scene,CW/2-0.04,2.4,z,-0.22,0);
+    });
 
     const meshes=[];
     const PW=1.9,PH=2.4,SLOTS=12,STEP=CL/(SLOTS+1);
@@ -385,8 +666,9 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
     const onMD=e=>{isDrag=true;lx=e.clientX;ly=e.clientY;};
     const onMM=e=>{
       if(!isDrag)return;
-      stateRef.current.yaw-=(e.clientX-lx)*0.003;
-      stateRef.current.pitch=Math.max(-.6,Math.min(.6,stateRef.current.pitch-(e.clientY-ly)*0.003));
+      const s=sensRef.current*0.0015; // scale: sens=2 → 0.003 (same as before)
+      stateRef.current.yaw-=(e.clientX-lx)*s;
+      stateRef.current.pitch=Math.max(-.6,Math.min(.6,stateRef.current.pitch-(e.clientY-ly)*s));
       lx=e.clientX;ly=e.clientY;
     };
     const onMU=()=>{isDrag=false;};
@@ -502,7 +784,7 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
         display:'flex',alignItems:'center',justifyContent:'space-between',
         background:'linear-gradient(to bottom,rgba(5,4,2,0.92),transparent)',pointerEvents:'none'}}>
         <div style={{fontFamily:'Cormorant Garamond',fontSize:20,letterSpacing:8,color:C.cream,fontWeight:300}}>
-          GAMAL - 3D SHOWROOM
+          GALIL - 3D SHOWROOM
         </div>
         <div style={{fontSize:11,letterSpacing:3,color:selCount===5?C.gold:C.dim,
           animation:selCount===5?'pulse 1.5s infinite':'none'}}>
@@ -594,6 +876,17 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
         color:C.dimmer,letterSpacing:1.5,lineHeight:2.2}}>
         WASD / Arrow keys: move &nbsp;|&nbsp; Drag mouse: look around &nbsp;|&nbsp; Scroll: zoom in/out<br/>
         Click a painting to select it (up to 5)
+        {/* Sensitivity slider */}
+        <div style={{display:'flex',alignItems:'center',gap:8,marginTop:8}}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={C.dimmer} strokeWidth="2.5">
+            <circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+          </svg>
+          <span style={{color:C.dimmer,fontSize:9,letterSpacing:2,width:78}}>SENSITIVITY</span>
+          <input type="range" min={0.5} max={5} step={0.1} value={sensitivity}
+            onChange={e=>setSensitivity(+e.target.value)}
+            style={{width:80}}/>
+          <span style={{color:C.dim,fontSize:9,width:18}}>{sensitivity.toFixed(1)}</span>
+        </div>
       </div>
 
       {selCount>0&&(
@@ -625,91 +918,426 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack}) {
 }
 
 /* ════════════════════════════════════════════════════
-   PHASE 3 — EXHIBITION
+   PHASE 3 — EXHIBITION  (Three.js first-person room)
+   - Single room, paintings on far wall + side walls
+   - WASD move, mouse-drag look, scroll zoom
+   - Three lighting modes change Three.js light config
+   - Sensitivity slider shared with Showroom
 ════════════════════════════════════════════════════ */
-function ExhibitionPhase({selected,onProceed,onBack}) {
-  const [lighting,setLighting]=useState('spotlight');
-  const [volume,setVolume]=useState(45);
-  const [focus,setFocus]=useState(null);
-  const LM={
-    spotlight:{bg:'radial-gradient(ellipse 80% 60% at 50% 110%,#2a1e08,#0a0804 40%,#040302 75%)',beam:'rgba(255,240,180,0.09)',icon:'Spotlight'},
-    sunlight: {bg:'radial-gradient(ellipse 100% 55% at 50% -5%,#4a3010,#1e1205 35%,#050200 80%)',beam:'rgba(255,210,90,0.12)',icon:'Sunlight'},
-    moonlight:{bg:'radial-gradient(ellipse 80% 50% at 50% -10%,#0c1225,#05080f 40%,#020305 80%)',beam:'rgba(160,185,255,0.05)',icon:'Moonlight'},
+function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity}) {
+  const mountRef  = useRef(null);
+  const stateRef  = useRef({});
+  const sensRef   = useRef(sensitivity);
+  const lightRef  = useRef(null); // holds {ambient, spots[]} for hot-swap
+  const [loading,   setLoading]   = useState(true);
+  const [lighting,  setLighting]  = useState('spotlight');
+  const [volume,    setVolume]    = useState(45);
+  const [zoomLevel, setZoomLevel] = useState(65);
+  const [tooltip,   setTooltip]   = useState(null);
+
+  useEffect(()=>{ sensRef.current=sensitivity; },[sensitivity]);
+
+  const show = selected.length>0 ? selected : allPaintings.slice(0,5);
+
+  // Lighting presets — applied to Three.js lights
+  const LIGHT_PRESETS = {
+    spotlight: { ambCol:0xffe0a0, ambInt:1.4, spotCol:0xfff0c8, spotInt:5.0, chandInt:2.8, bgCol:0x080604 },
+    sunlight:  { ambCol:0xffd070, ambInt:2.2, spotCol:0xffe090, spotInt:3.5, chandInt:1.8, bgCol:0x0e0a04 },
+    moonlight: { ambCol:0x8090c0, ambInt:0.7, spotCol:0xc0d8ff, spotInt:2.0, chandInt:1.2, bgCol:0x020408 },
   };
-  const lm=LM[lighting];
-  const show=selected.length>0?selected:allPaintings.slice(0,4);
+
+  const zoomIn   = ()=>{ const nf=Math.max(20,(stateRef.current.fov||65)-15); stateRef.current.fov=nf; setZoomLevel(nf); };
+  const zoomOut  = ()=>{ const nf=Math.min(90,(stateRef.current.fov||65)+15); stateRef.current.fov=nf; setZoomLevel(nf); };
+  const zoomReset= ()=>{ stateRef.current.fov=65; setZoomLevel(65); };
+
+  // Hot-swap lighting without rebuilding the scene
+  const applyLighting = (key) => {
+    if(!lightRef.current) return;
+    const p = LIGHT_PRESETS[key];
+    const {ambient, spots, chandMain, scene} = lightRef.current;
+    ambient.color.setHex(p.ambCol);
+    ambient.intensity = p.ambInt;
+    spots.forEach(s=>{ s.color.setHex(p.spotCol); s.intensity=p.spotInt; });
+    if(chandMain){ chandMain.color.setHex(p.spotCol); chandMain.intensity=p.chandInt; }
+    scene.background.setHex(p.bgCol);
+    scene.fog.color.setHex(p.bgCol);
+  };
+
+  const handleLighting = (key) => { setLighting(key); applyLighting(key); };
+
+  useEffect(()=>{
+    const el = mountRef.current;
+    if(!el) return;
+
+    const W = el.clientWidth||window.innerWidth;
+    const H = el.clientHeight||window.innerHeight;
+
+    // ── Scene ──
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080604);
+    scene.fog = new THREE.FogExp2(0x080604, 0.048);
+
+    // ── Camera — starts at back of room looking at paintings ──
+    const camera = new THREE.PerspectiveCamera(65, W/H, 0.05, 60);
+    camera.position.set(0, 1.7, 5.5);
+    camera.rotation.order = 'YXZ';
+
+    // ── Renderer ──
+    const renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(W,H);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.display='block';
+
+    // ── Castle Great Hall geometry ──
+    const RW=16, RD=14, RH=5.5; // wider, taller than before
+    const mkSMat=(rX,rY)=>{
+      const t=makeStoneTex(rX*7+rY*11); t.repeat.set(rX,rY);
+      return new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+    };
+
+    // Floor — grand flagstones
+    const flTex=makeFlagTex(); flTex.repeat.set(5,4);
+    const floor=new THREE.Mesh(new THREE.PlaneGeometry(RW,RD),
+      new THREE.MeshLambertMaterial({map:flTex,side:THREE.DoubleSide}));
+    floor.rotation.x=-Math.PI/2; scene.add(floor);
+
+    // Ceiling — dark vaulted stone
+    const ceil=new THREE.Mesh(new THREE.PlaneGeometry(RW,RD),
+      new THREE.MeshLambertMaterial({color:0x0c0a08,side:THREE.DoubleSide}));
+    ceil.rotation.x=Math.PI/2; ceil.position.y=RH; scene.add(ceil);
+
+    // Vault ribs on ceiling
+    const ribMat=new THREE.MeshLambertMaterial({color:0x090806});
+    [[-5,0],[0,0],[5,0]].forEach(([rx,rz])=>{
+      const rib=new THREE.Mesh(new THREE.BoxGeometry(RW,0.07,0.2),ribMat);
+      rib.position.set(0,RH-0.02,rz); scene.add(rib);
+    });
+    const spine=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.07,RD),ribMat);
+    spine.position.set(0,RH-0.02,0); scene.add(spine);
+
+    // Walls — stone textured
+    const backW=new THREE.Mesh(new THREE.PlaneGeometry(RW,RH),mkSMat(6,2));  // painting wall
+    backW.position.set(0,RH/2,-RD/2); scene.add(backW);
+    const frontW=new THREE.Mesh(new THREE.PlaneGeometry(RW,RH),mkSMat(6,2));
+    frontW.rotation.y=Math.PI; frontW.position.set(0,RH/2,RD/2); scene.add(frontW);
+    const leftW=new THREE.Mesh(new THREE.PlaneGeometry(RD,RH),mkSMat(5,2));
+    leftW.rotation.y=Math.PI/2; leftW.position.set(-RW/2,RH/2,0); scene.add(leftW);
+    const rightW=new THREE.Mesh(new THREE.PlaneGeometry(RD,RH),mkSMat(5,2));
+    rightW.rotation.y=-Math.PI/2; rightW.position.set(RW/2,RH/2,0); scene.add(rightW);
+
+    // Pilasters on side walls
+    const pilMat=new THREE.MeshLambertMaterial({color:0x1e1a12});
+    [-5,0,5].forEach(pz=>{
+      [-RW/2+0.08, RW/2-0.08].forEach(px=>{
+        const pil=new THREE.Mesh(new THREE.BoxGeometry(0.2,RH+0.05,0.28),pilMat);
+        pil.position.set(px,RH/2,pz); scene.add(pil);
+        const cap=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.14,0.36),pilMat);
+        cap.position.set(px,RH-0.02,pz); scene.add(cap);
+        const base=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.14,0.36),pilMat);
+        base.position.set(px,0.07,pz); scene.add(base);
+      });
+    });
+
+    // Stone arch trim above painting wall
+    const archMat=new THREE.MeshLambertMaterial({color:0x252015});
+    const archBase=new THREE.Mesh(new THREE.BoxGeometry(RW,0.22,0.35),archMat);
+    archBase.position.set(0,RH-0.11,-RD/2+0.18); scene.add(archBase);
+    const archSill=new THREE.Mesh(new THREE.BoxGeometry(RW,0.18,0.32),archMat);
+    archSill.position.set(0,0.09,-RD/2+0.16); scene.add(archSill);
+
+    // Skirting around base
+    const skirtMat=new THREE.MeshLambertMaterial({color:0x1a1610});
+    const skirting=[
+      [0,0,RW,0.2,0.09,-RD/2+0.04],
+      [0,0,RW,0.2,0.09,RD/2-0.04],
+      [RW/2-0.04,0,0.2,0.18,0.09,0,'y'],
+      [-RW/2+0.04,0,0.2,0.18,0.09,0,'y'],
+    ];
+    [[0,-RD/2],[0,RD/2]].forEach(([zx,zz])=>{
+      const s=new THREE.Mesh(new THREE.BoxGeometry(RW,0.18,0.06),skirtMat);
+      s.position.set(0,0.09,zz+(zz<0?0.03:-0.03)); scene.add(s);
+    });
+    [[-RW/2,0],[RW/2,0]].forEach(([sx,sz])=>{
+      const s=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.18,RD),skirtMat);
+      s.position.set(sx+(sx<0?0.03:-0.03),0.09,0); scene.add(s);
+    });
+
+    // ── Lights ──
+    const ambient = new THREE.AmbientLight(0xffe0a0, 1.4); // warm, NOT pitch black
+    scene.add(ambient);
+
+    // Grand chandelier — center of room, large scale
+    const chandResult = buildChandelier(scene, 0, RH-0.01, 0, 1.0);
+    const spots=chandResult.candleLights;
+
+    // Wall sconces flanking painting wall (4 sconces, 2 per side)
+    [-5,-1.5,1.5,5].forEach(sx=>{
+      buildSconce(scene, sx, 2.6, -RD/2+0.06, 0, 0.28);
+    });
+    // Side wall sconces
+    [-RW/2+0.06, RW/2-0.06].forEach((wx,wi)=>{
+      [-4,4].forEach(sz=>{
+        buildSconce(scene, wx, 2.4, sz, wi?-0.25:0.25, 0);
+      });
+    });
+
+    // ── Paintings on back wall ──
+    const PW=1.85, PH=2.3;
+    const meshes = [];
+    const spacing = Math.min(2.8, (RW-2.5) / show.length);
+    const totalW  = spacing*(show.length-1);
+
+    show.forEach((p,i)=>{
+      const x = -totalW/2 + i*spacing;
+      const yC = RH/2 + 0.1;
+      const zW = -RD/2 + 0.06;
+
+      // Ornate gold frame
+      const fMat = new THREE.MeshPhongMaterial({color:0xb8860b,emissive:0x0d0700,shininess:60});
+      const fBox  = new THREE.Mesh(new THREE.BoxGeometry(PW+0.22,PH+0.22,0.11), fMat);
+      fBox.position.set(x, yC, zW); scene.add(fBox);
+      // Inner frame detail
+      const fIn=new THREE.Mesh(new THREE.BoxGeometry(PW+0.06,PH+0.06,0.12),
+        new THREE.MeshPhongMaterial({color:0x8a6510,shininess:30}));
+      fIn.position.set(x,yC,zW+0.005); scene.add(fIn);
+
+      const tex  = makeTex(p);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PW,PH),
+        new THREE.MeshBasicMaterial({map:tex}));
+      mesh.position.set(x, yC, zW+0.07);
+      mesh.userData = {painting:p, fMat};
+      scene.add(mesh); meshes.push(mesh);
+
+      // Spotlight from above
+      const spot = new THREE.SpotLight(0xfff0c8, 5.0, 11, Math.PI/10, 0.5);
+      spot.position.set(x, RH-0.3, zW+2.8);
+      spot.target = mesh; scene.add(spot); scene.add(spot.target);
+      spots.push(spot);
+    });
+
+    // Store light refs for hot-swap
+    lightRef.current = {ambient, spots, chandMain:chandResult.mainLight, scene};
+
+    // ── Controls ──
+    let yaw=0, pitch=0, isDrag=false, lx=0, ly=0, fov=65;
+    const keys={};
+    stateRef.current={camera,renderer,scene,meshes,keys,yaw,pitch,fov,animId:null};
+
+    const onMD=e=>{isDrag=true;lx=e.clientX;ly=e.clientY;};
+    const onMM=e=>{
+      if(!isDrag)return;
+      const s=sensRef.current*0.0015;
+      stateRef.current.yaw  -=(e.clientX-lx)*s;
+      stateRef.current.pitch =Math.max(-.55,Math.min(.55,stateRef.current.pitch-(e.clientY-ly)*s));
+      lx=e.clientX; ly=e.clientY;
+    };
+    const onMU=()=>{isDrag=false;};
+    const onKD=e=>{keys[e.key]=true;
+      if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();};
+    const onKU=e=>{keys[e.key]=false;};
+    const onWheel=e=>{
+      e.preventDefault();
+      stateRef.current.fov=Math.max(20,Math.min(90,stateRef.current.fov+e.deltaY*0.05));
+    };
+
+    const rc = new THREE.Raycaster();
+    const onHover=e=>{
+      const rect=el.getBoundingClientRect();
+      rc.setFromCamera(new THREE.Vector2(
+        ((e.clientX-rect.left)/rect.width)*2-1,
+        -((e.clientY-rect.top)/rect.height)*2+1
+      ),camera);
+      const hits=rc.intersectObjects(meshes);
+      if(hits.length&&hits[0].distance<12&&hits[0].object.userData.painting){
+        setTooltip({p:hits[0].object.userData.painting,x:e.clientX,y:e.clientY});
+        el.style.cursor='pointer';
+      }else{setTooltip(null);el.style.cursor='grab';}
+    };
+
+    const onResize=()=>{
+      const w=el.clientWidth,h=el.clientHeight;
+      camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h);
+    };
+    window.addEventListener('resize',onResize);
+
+    el.addEventListener('mousedown',onMD);
+    el.addEventListener('mousemove',onHover);
+    el.addEventListener('wheel',onWheel,{passive:false});
+    window.addEventListener('mousemove',onMM);
+    window.addEventListener('mouseup',onMU);
+    window.addEventListener('keydown',onKD);
+    window.addEventListener('keyup',onKU);
+
+    const HALF_W=RW/2-0.6, HALF_D=RD/2-0.4;
+
+    const animate=()=>{
+      stateRef.current.animId=requestAnimationFrame(animate);
+      const s=stateRef.current;
+      const spd=keys['Shift']?.12:.055;
+      const fw=new THREE.Vector3(-Math.sin(s.yaw),0,-Math.cos(s.yaw));
+      const rt=new THREE.Vector3( Math.cos(s.yaw),0,-Math.sin(s.yaw));
+      if(keys['ArrowUp']   ||keys['w']||keys['W']) camera.position.addScaledVector(fw, spd);
+      if(keys['ArrowDown'] ||keys['s']||keys['S']) camera.position.addScaledVector(fw,-spd);
+      if(keys['ArrowLeft'] ||keys['a']||keys['A']) camera.position.addScaledVector(rt,-spd);
+      if(keys['ArrowRight']||keys['d']||keys['D']) camera.position.addScaledVector(rt, spd);
+      camera.position.x=Math.max(-HALF_W,Math.min(HALF_W,camera.position.x));
+      camera.position.z=Math.max(-HALF_D,Math.min(HALF_D,camera.position.z));
+      camera.position.y=1.7;
+      camera.rotation.y=s.yaw;
+      camera.rotation.x=s.pitch;
+      camera.fov+=(s.fov-camera.fov)*0.12;
+      camera.updateProjectionMatrix();
+      renderer.render(scene,camera);
+    };
+
+    const syncZoom=setInterval(()=>{
+      if(stateRef.current.fov!==undefined) setZoomLevel(Math.round(stateRef.current.fov));
+    },120);
+    const tid=setTimeout(()=>{setLoading(false);animate();},250);
+
+    return()=>{
+      clearTimeout(tid); clearInterval(syncZoom);
+      cancelAnimationFrame(stateRef.current.animId);
+      el.removeEventListener('mousedown',onMD);
+      el.removeEventListener('mousemove',onHover);
+      el.removeEventListener('wheel',onWheel);
+      window.removeEventListener('mousemove',onMM);
+      window.removeEventListener('mouseup',onMU);
+      window.removeEventListener('keydown',onKD);
+      window.removeEventListener('keyup',onKU);
+      window.removeEventListener('resize',onResize);
+      if(el.contains(renderer.domElement)) el.removeChild(renderer.domElement);
+      renderer.dispose();
+      lightRef.current=null;
+    };
+  },[show.length]); // rebuild only if painting count changes
+
+  const LM={
+    spotlight:{icon:'💡',label:'Spotlight'},
+    sunlight: {icon:'☀️', label:'Sunlight'},
+    moonlight:{icon:'🌙',label:'Moonlight'},
+  };
+
+  const ZoomWidget=({onIn,onOut,onReset,level})=>(
+    <div style={{display:'flex',flexDirection:'column',alignItems:'center',
+      background:'rgba(5,4,2,0.88)',border:`1px solid ${C.border}`}}>
+      <div style={{padding:'6px 12px',borderBottom:`1px solid ${C.border}`,
+        fontSize:9,letterSpacing:3,color:C.goldD,display:'flex',alignItems:'center',gap:5,justifyContent:'center',width:'100%'}}>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={C.goldD} strokeWidth="2.5">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+        </svg>
+        ZOOM
+      </div>
+      {[{label:'+',fn:onIn},{label:'−',fn:onOut}].map(({label,fn})=>(
+        <button key={label} onClick={fn} style={{
+          width:46,height:36,background:'transparent',border:'none',
+          borderBottom:`1px solid ${C.border}`,color:C.cream,fontSize:19,
+          display:'flex',alignItems:'center',justifyContent:'center',transition:'background .15s'}}
+          onMouseEnter={e=>e.currentTarget.style.background=`${C.gold}18`}
+          onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
+          {label}
+        </button>
+      ))}
+      <div style={{width:46,height:28,display:'flex',alignItems:'center',justifyContent:'center',
+        fontSize:9,color:C.dim,borderBottom:`1px solid ${C.border}`,letterSpacing:1}}>
+        {Math.round((90-level)/70*100)}%
+      </div>
+      <button onClick={onReset} style={{width:46,height:26,background:'transparent',border:'none',
+        color:C.dim,fontSize:9,letterSpacing:1,transition:'background .15s'}}
+        onMouseEnter={e=>e.currentTarget.style.background=`${C.gold}10`}
+        onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
+        1:1
+      </button>
+    </div>
+  );
 
   return(
-    <div style={{height:'100vh',display:'flex',flexDirection:'column',background:'#030202',overflow:'hidden'}}>
-      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
-        padding:'12px 24px',borderBottom:`1px solid ${C.border}`,background:'rgba(3,2,2,0.97)',flexShrink:0}}>
-        <div style={{display:'flex',alignItems:'center',gap:14}}>
-          <button onClick={onBack} style={{background:'transparent',border:`1px solid ${C.border}`,
-            color:C.dim,padding:'5px 12px',fontSize:9,letterSpacing:2}}>Back</button>
-          <div style={{fontFamily:'Cormorant Garamond',fontSize:17,letterSpacing:6,color:C.cream,fontWeight:300}}>PRIVATE EXHIBITION</div>
+    <div style={{position:'relative',width:'100%',height:'100vh',background:'#060402',overflow:'hidden'}}>
+      <div ref={mountRef} style={{position:'absolute',inset:0}}/>
+
+      {/* Loading */}
+      {loading&&(
+        <div style={{position:'absolute',inset:0,background:'#060402',zIndex:20,
+          display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}>
+          <div style={{width:32,height:32,border:`2px solid ${C.goldD}`,borderTopColor:C.gold,
+            borderRadius:'50%',animation:'spin 0.8s linear infinite'}}/>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:20,letterSpacing:8,color:C.cream}}>
+            Preparing Exhibition
+          </div>
         </div>
-        <div style={{display:'flex',gap:5}}>
+      )}
+
+      {/* Top bar */}
+      <div style={{position:'absolute',top:0,left:0,right:0,zIndex:10,padding:'12px 20px',
+        display:'flex',alignItems:'center',justifyContent:'space-between',
+        background:'linear-gradient(to bottom,rgba(6,4,2,0.92),transparent)',pointerEvents:'none'}}>
+        <div style={{display:'flex',alignItems:'center',gap:12,pointerEvents:'auto'}}>
+          <button onClick={onBack} style={{background:'rgba(6,4,2,0.8)',border:`1px solid ${C.border}`,
+            color:C.dim,padding:'6px 13px',fontSize:9,letterSpacing:2}}>← Showroom</button>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:18,letterSpacing:7,color:C.cream,fontWeight:300}}>
+            PRIVATE EXHIBITION
+          </div>
+        </div>
+
+        {/* Lighting mode buttons */}
+        <div style={{display:'flex',gap:4,pointerEvents:'auto'}}>
           {Object.entries(LM).map(([key,val])=>(
-            <button key={key} onClick={()=>setLighting(key)} style={{
-              background:lighting===key?`${C.gold}18`:'transparent',
+            <button key={key} onClick={()=>handleLighting(key)} style={{
+              background:lighting===key?`${C.gold}18`:'rgba(6,4,2,0.8)',
               border:`1px solid ${lighting===key?C.gold:C.border}`,
               color:lighting===key?C.gold:C.dim,
               padding:'6px 13px',fontSize:10,letterSpacing:2,
-            }}>{val.icon}</button>
+            }}>{val.icon} {val.label}</button>
           ))}
         </div>
-        <div style={{display:'flex',alignItems:'center',gap:16}}>
+
+        {/* Music + Proceed */}
+        <div style={{display:'flex',alignItems:'center',gap:14,pointerEvents:'auto'}}>
           <div style={{display:'flex',alignItems:'center',gap:7}}>
-            <span style={{fontSize:11}}>Music:</span>
+            <span style={{fontSize:10,color:C.dim}}>🎵</span>
             <input type="range" min={0} max={100} value={volume}
-              onChange={e=>setVolume(+e.target.value)} style={{width:65}}/>
-            <span style={{fontSize:10,color:C.dimmer,width:24}}>{volume}%</span>
+              onChange={e=>setVolume(+e.target.value)} style={{width:60}}/>
+            <span style={{fontSize:9,color:C.dimmer,width:22}}>{volume}%</span>
           </div>
           <button onClick={onProceed} style={{
             background:`linear-gradient(135deg,${C.goldD},${C.gold})`,border:'none',
-            color:C.bg,padding:'8px 16px',fontSize:10,letterSpacing:2}}>Visualize in Room</button>
+            color:C.bg,padding:'8px 16px',fontSize:10,letterSpacing:2,
+          }}>Visualize in Room →</button>
         </div>
       </div>
 
-      <div style={{flex:1,position:'relative',background:lm.bg,
-        display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
-        <div style={{position:'absolute',bottom:'22%',left:0,right:0,height:1,
-          background:`linear-gradient(to right,transparent,${C.dimmer}30,transparent)`}}/>
-        <div style={{display:'flex',gap:show.length>3?14:28,alignItems:'flex-end',
-          paddingBottom:'18%',position:'relative',zIndex:2}}>
-          {show.map((p,i)=>{
-            const f=focus===i; const h=f?305:215; const w=h*.77;
-            return(
-              <div key={p.id} onClick={()=>setFocus(f?null:i)}
-                style={{cursor:'pointer',display:'flex',flexDirection:'column',
-                  alignItems:'center',transition:'all 0.5s cubic-bezier(0.25,0.46,0.45,0.94)'}}>
-                <div style={{width:w*1.4,height:130,marginBottom:-4,
-                  background:`linear-gradient(to bottom,${lm.beam},transparent)`,
-                  clipPath:'polygon(20% 0%,80% 0%,100% 100%,0% 100%)',pointerEvents:'none'}}/>
-                <div style={{
-                  width:w,height:h,transition:'all 0.5s',
-                  background:`linear-gradient(145deg,hsl(${p.hue},${p.sat}%,${p.lgt}%),hsl(${(p.hue+35)%360},${p.sat+8}%,${p.lgt+18}%),hsl(${(p.hue-25+360)%360},${p.sat}%,${p.lgt-4}%))`,
-                  border:`2px solid hsl(${p.hue},${p.sat-15}%,${p.lgt+18}%)`,
-                  outline:f?`2px solid ${C.gold}`:'none',outlineOffset:5,
-                  boxShadow:`0 0 55px 18px ${lm.beam},0 20px 55px rgba(0,0,0,0.65)`,
-                }}>
-                  <div style={{position:'absolute',inset:8,border:'1px solid rgba(255,255,255,0.06)'}}/>
-                </div>
-                <div style={{marginTop:12,textAlign:'center'}}>
-                  <div style={{fontFamily:'Cormorant Garamond',fontSize:f?13:10,
-                    color:f?C.cream:C.dim,letterSpacing:1,transition:'all 0.4s'}}>{p.title}</div>
-                  {f&&<div style={{fontSize:10,color:C.gold,letterSpacing:2,marginTop:3,animation:'fadeIn 0.3s ease'}}>From ${p.basePrice}</div>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {volume>0&&(
-          <div style={{position:'absolute',bottom:14,left:22,fontSize:9,color:C.dimmer,letterSpacing:2,display:'flex',gap:6,alignItems:'center'}}>
-            <span style={{animation:'pulse 2s infinite'}}>note</span> Classical accompaniment
-          </div>
-        )}
+      {/* Zoom widget — bottom right */}
+      <div style={{position:'absolute',bottom:16,right:16,zIndex:10}}>
+        <ZoomWidget onIn={zoomIn} onOut={zoomOut} onReset={zoomReset} level={zoomLevel}/>
       </div>
+
+      {/* Controls + sensitivity — bottom left */}
+      <div style={{position:'absolute',bottom:16,left:18,zIndex:10,
+        fontSize:9,color:C.dimmer,letterSpacing:1.5,lineHeight:2.2}}>
+        WASD / Arrow keys: move &nbsp;|&nbsp; Drag: look &nbsp;|&nbsp; Scroll: zoom
+        <div style={{display:'flex',alignItems:'center',gap:8,marginTop:6}}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={C.dimmer} strokeWidth="2.5">
+            <circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+          </svg>
+          <span style={{width:78,letterSpacing:2}}>SENSITIVITY</span>
+          <input type="range" min={0.5} max={5} step={0.1} value={sensitivity}
+            onChange={e=>setSensitivity(+e.target.value)} style={{width:80}}/>
+          <span style={{color:C.dim,width:18}}>{sensitivity.toFixed(1)}</span>
+        </div>
+      </div>
+
+      {tooltip&&(
+        <div style={{position:'fixed',left:tooltip.x+14,top:tooltip.y-44,zIndex:100,
+          background:'rgba(8,6,4,0.96)',border:`1px solid ${C.border}`,
+          padding:'8px 12px',pointerEvents:'none',animation:'fadeIn 0.12s ease'}}>
+          <div style={{fontFamily:'Cormorant Garamond',fontSize:13,color:C.cream}}>{tooltip.p.title}</div>
+          <div style={{fontSize:9,color:C.dim,letterSpacing:2,marginTop:2}}>From ${tooltip.p.basePrice}</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -901,6 +1529,8 @@ export default function GalilArt() {
   const [phase,setPhase]=useState('browse');
   const [plist,setPlist]=useState(allPaintings);
   const [selected,setSelected]=useState([]);
+  // Sensitivity persists across showroom ↔ exhibition transitions
+  const [sensitivity,setSensitivity]=useState(2);
 
   const togglePainting=p=>setSelected(prev=>{
     if(prev.find(x=>x.id===p.id))return prev.filter(x=>x.id!==p.id);
@@ -918,8 +1548,8 @@ export default function GalilArt() {
     <div style={{background:C.bg}}>
       <GlobalStyle/>
       {phase==='browse'     && <BrowsePhase onEnterShowroom={enterShowroom}/>}
-      {phase==='showroom'   && <ShowroomPhase paintings={plist} selected={selected} onToggle={togglePainting} onProceed={()=>setPhase('exhibition')} onBack={()=>setPhase('browse')}/>}
-      {phase==='exhibition' && <ExhibitionPhase selected={selected} onProceed={()=>setPhase('roomsim')} onBack={()=>setPhase('showroom')}/>}
+      {phase==='showroom'   && <ShowroomPhase paintings={plist} selected={selected} onToggle={togglePainting} onProceed={()=>setPhase('exhibition')} onBack={()=>setPhase('browse')} sensitivity={sensitivity} setSensitivity={setSensitivity}/>}
+      {phase==='exhibition' && <ExhibitionPhase selected={selected} onProceed={()=>setPhase('roomsim')} onBack={()=>setPhase('showroom')} sensitivity={sensitivity} setSensitivity={setSensitivity}/>}
       {phase==='roomsim'    && <RoomSimPhase selected={selected} onBack={()=>setPhase('exhibition')}/>}
     </div>
   );

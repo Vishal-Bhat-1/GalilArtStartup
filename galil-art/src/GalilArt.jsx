@@ -1,12 +1,28 @@
 import { useState, useEffect, useRef } from "react";
 import * as THREE from "three";
-
+import soundFile from './assets/moonlight-sonata-full.mp3'; 
+import AbstractEx from './assets/AbstractEx1.png';
+import { orange } from "@mui/material/colors";
+import Autumn from './assets/AutumnRed.png';
 /* ── TOKENS ── */
 const C = {
   bg:'#070605', bg2:'#0d0b08', bg3:'#181410', border:'#2a2418',
   gold:'#c9a84c', goldD:'#8a6f2e', cream:'#f0ead8',
-  text:'#ccc3b0', dim:'#665d4a', dimmer:'#3d362a',
+  text:'#ccc3b0', dim:'#ccc3b0', dimmer:'#3d362a',
+  //   text:'#ccc3b0', dim:'#665d4a', dimmer:'#3d362a',
+
 };
+
+const PAINTING_IMAGES = {
+  'Golden Reverie':    AbstractEx,
+  'Midnight Harbor':   '/paintings/MidnightHarbor.png',
+  'Forgotten Shore':   '/paintings/ForgottenShore.png',
+  'Crimson Dusk':      Autumn,
+  // ... add the rest as you go
+  // any title not listed here will fall back to the generated placeholder
+};
+
+
 
 const GlobalStyle = () => (
   <style>{`
@@ -48,10 +64,10 @@ const FRAMES = [
   {id:'white',  label:'Gallery White',color:'#e8e0d0',    price:130},
 ];
 
-const SUBJECTS = ['Abstract','Landscape','Portrait','Seascape','Cityscape','Still Life','Figurative'];
-const STYLES_L = ['Expressionist','Impressionist','Contemporary','Minimalist','Abstract Realism','Realist','Surrealist'];
+const SUBJECTS = ['Abstract','Landscape','Vegetation','Water','Mountain','Rocks','Sunset'];
+const STYLES_L = ['Abstract','Classic','Figurative','Portraits','Fine Art Photography','Landscape'];
 const SPACES   = ['Living Room','Bedroom','Office','Dining Room','Hallway','Lobby'];
-const COLORS_L = ['Warm Tones','Cool Blues','Earth Tones','Monochrome','Vibrant','Pastels','Dark & Moody'];
+const COLORS_L = ['Red','Blue','Yellow','Orange','Green','Purple','Black & White'];
 const RAW_TITLES = [
   'Golden Reverie','Midnight Harbor','Forgotten Shore','Crimson Dusk',
   'Whispered Silence','Eternal Tide','Urban Solitude','Dawn Chorus',
@@ -309,6 +325,234 @@ function buildSconce(scene,x,y,z,facingX=0,facingZ=1){
 }
 
 /* ════════════════════════════════════════════════════
+   PHASE 0 — LANDING / WELCOME
+════════════════════════════════════════════════════ */
+function LandingPhase({onEnter}) {
+  const [hoveredNav, setHoveredNav] = useState(null);
+  const [hoveredCta, setHoveredCta] = useState(false);
+  const [activeFilter, setActiveFilter] = useState(null);
+
+  const NAV = [
+    { id:'subject', label:'Subject', items:SUBJECTS },
+    { id:'color',   label:'Color',   items:COLORS_L },
+    { id:'room',    label:'Room',    items:SPACES },
+    { id:'style',   label:'Style',   items:STYLES_L },
+    { id:'medium',  label:'Medium',  items:['Watercolour','Acrylic', 'Oil', 'Mixed Media','Photography','Digital'] },
+  ];
+
+  const FEATURED = [
+    { idx:3,  caption:'Crimson Dusk',    sub:'Abstract · Warm Tones' },
+    { idx:11, caption:'Blue Infinity',   sub:'Seascape · Cool Blues' },
+    { idx:7,  caption:'Dawn Chorus',     sub:'Landscape · Pastels' },
+    { idx:18, caption:'Shadow Garden',   sub:'Still Life · Dark & Moody' },
+    { idx:0,  caption:'Golden Reverie',  sub:'Abstract · Earth Tones' },
+    { idx:22, caption:'Pale Horizon',    sub:'Landscape · Monochrome' },
+  ];
+
+  return (
+    <div style={{position:'relative',width:'100%',height:'100vh',background:C.bg,overflow:'hidden',
+      fontFamily:"'Jost',sans-serif"}}>
+
+      {/* ── Ambient background grid of painting swatches ── */}
+      <div style={{position:'absolute',inset:0,display:'grid',
+        gridTemplateColumns:'repeat(6,1fr)',gridTemplateRows:'repeat(2,1fr)',gap:0,opacity:0.18,pointerEvents:'none'}}>
+        {FEATURED.map((f,i)=>{
+          const p = allPaintings[f.idx];
+          return (
+            <div key={i} style={{
+              background:`linear-gradient(145deg,hsl(${p.hue},${p.sat}%,${p.lgt}%),hsl(${(p.hue+45)%360},${p.sat+8}%,${p.lgt+14}%),hsl(${(p.hue-25+360)%360},${p.sat}%,${p.lgt-6}%))`,
+              transition:'opacity 1s ease',
+            }}/>
+          );
+        })}
+      </div>
+
+      {/* ── Dark vignette overlay ── */}
+      <div style={{position:'absolute',inset:0,background:
+        'radial-gradient(ellipse 85% 80% at 50% 50%, rgba(7,6,5,0.42) 0%, rgba(7,6,5,0.92) 70%, rgba(7,6,5,1) 100%)',
+        pointerEvents:'none'}}/>
+
+      {/* ── Top horizontal navbar ── */}
+      <nav style={{position:'absolute',top:0,left:0,right:0,zIndex:20,
+        display:'flex',alignItems:'center',padding:'0 48px',height:64,
+        borderBottom:`1px solid ${C.border}`,
+        background:'linear-gradient(to bottom,rgba(7,6,5,0.97),rgba(7,6,5,0.82))'}}>
+
+        {/* Logo */}
+        <div style={{fontFamily:'Cormorant Garamond',fontSize:26,letterSpacing:12,color:C.cream,
+          fontWeight:300,marginRight:40,flexShrink:0}}>The Conoisseur</div>
+
+        <div style={{width:1,height:28,background:C.border,marginRight:40,flexShrink:0}}/>
+
+        {/* Nav items with dropdowns */}
+        <div style={{display:'flex',gap:0,flex:1}}>
+          {NAV.map(n=>(
+            <div key={n.id} style={{position:'relative'}}
+              onMouseEnter={()=>setHoveredNav(n.id)}
+              onMouseLeave={()=>setHoveredNav(null)}>
+              <button style={{
+                background:'transparent',border:'none',
+                color:hoveredNav===n.id?C.gold:C,
+                padding:'0 18px',height:64,fontSize:15,letterSpacing:3,
+                textTransform:'uppercase',cursor:'pointer',
+                borderBottom:hoveredNav===n.id?`1px solid ${C.gold}`:'1px solid transparent',
+                transition:'all .18s',
+              }}>
+                {n.label}
+                <span style={{marginLeft:5,fontSize:8,opacity:0.5}}>▾</span>
+              </button>
+              {hoveredNav===n.id&&(
+                <div style={{position:'absolute',top:64,left:0,minWidth:180,zIndex:100,
+                  background:'rgba(10,8,6,0.97)',border:`1px solid ${C.border}`,
+                  borderTop:`1px solid ${C.gold}`,padding:'8px 0',
+                  animation:'fadeIn .12s ease'}}>
+                  {n.items.map(item=>(
+                    <button key={item} onClick={()=>onEnter({[n.id]:[item]})} style={{
+                      display:'block',width:'100%',textAlign:'left',
+                      background:'transparent',border:'none',
+                      color:C.text,padding:'8px 18px',fontSize:11,letterSpacing:1,
+                      cursor:'pointer',transition:'all .12s',fontFamily:"'Jost',sans-serif",
+                    }}
+                    onMouseEnter={e=>{e.currentTarget.style.background=`${C.gold}14`;e.currentTarget.style.color=C.cream;}}
+                    onMouseLeave={e=>{e.currentTarget.style.background='transparent';e.currentTarget.style.color=C.text;}}>
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Right nav */}
+        <div style={{display:'flex',alignItems:'center',gap:28,flexShrink:0}}>
+          {['Artists','Contact Us'].map(lbl=>(
+            <button key={lbl} style={{
+              background:'transparent',border:'none',
+              color:C,fontSize:15,letterSpacing:3,textTransform:'uppercase',
+              cursor:'pointer',padding:0,transition:'color .15s',fontFamily:"'Jost',sans-serif",
+            }}
+            onMouseEnter={e=>e.currentTarget.style.color=C.cream}
+            onMouseLeave={e=>e.currentTarget.style.color=C}>
+              {lbl}
+            </button>
+          ))}
+          <button onClick={()=>onEnter({})} style={{
+            background:'transparent',border:`1px solid ${C.goldD}`,
+            color:C.gold,padding:'7px 18px',fontSize:9,letterSpacing:3,
+            textTransform:'uppercase',cursor:'pointer',transition:'all .18s',
+            fontFamily:"'Jost',sans-serif",
+          }}
+          onMouseEnter={e=>{e.currentTarget.style.background=`${C.gold}14`;e.currentTarget.style.borderColor=C.gold;}}
+          onMouseLeave={e=>{e.currentTarget.style.background='transparent';e.currentTarget.style.borderColor=C.goldD;}}>
+            Browse All
+          </button>
+        </div>
+      </nav>
+
+      {/* ── Hero centrepiece ── */}
+      <div style={{position:'absolute',inset:0,display:'flex',flexDirection:'column',
+        alignItems:'center',justifyContent:'center',textAlign:'center',padding:'0 40px',
+        marginTop:-100,pointerEvents:'none'}}>
+      
+
+        {/* Main headline */}
+        <h1 style={{fontFamily:'Connoisseurs',fontSize:'clamp(39px,5vw,72px)',
+          fontWeight:300,letterSpacing:14,color:C.cream,lineHeight:1.05,
+          marginBottom:10,animation:'fadeIn 0.7s ease 0.25s both',fontStyle:'italic'}}>
+          Where Art Finds
+        </h1>
+        <h1 style={{fontFamily:'Connoisseurs',fontSize:'clamp(39px,5vw,72px)',
+          fontWeight:300,letterSpacing:14,color:C.cream,lineHeight:1.05,
+          marginBottom:28,animation:'fadeIn 0.7s ease 0.35s both', fontStyle:'italic'}}>
+          Its Home
+        </h1>
+
+        {/* Rule */}
+        <div style={{display:'flex',alignItems:'center',gap:16,marginBottom:28,
+          animation:'fadeIn 0.6s ease 0.45s both'}}>
+          <div style={{width:60,height:1,background:`linear-gradient(to right,transparent,${C.goldD})`}}/>
+          <div style={{width:5,height:5,border:`1px solid ${C.gold}`,transform:'rotate(45deg)'}}/>
+          <div style={{width:60,height:1,background:`linear-gradient(to left,transparent,${C.goldD})`}}/>
+        </div>
+
+        {/* Subtitle */}
+        <p style={{fontSize:30,letterSpacing:2,color:C,fontWeight:300,maxWidth:480,
+          lineHeight:1.9,marginBottom:44,animation:'fadeIn 0.6s ease 0.5s both'}}>
+          Explore Art. Tour our 3D gallery. Visualize in your own space.
+        </p>
+
+        {/* CTA */}
+        <div style={{display:'flex',gap:14,pointerEvents:'auto',animation:'fadeIn 0.6s ease 0.6s both'}}>
+          <button onClick={()=>onEnter({})} style={{
+            background:`linear-gradient(135deg,${C.goldD},${C.gold})`,border:'none',
+            color:C.bg,padding:'14px 36px',
+            fontFamily:'Cormorant Garamond',fontSize:14,letterSpacing:5,fontWeight:600,
+            cursor:'pointer',transition:'all .2s',
+          }}
+          onMouseEnter={e=>e.currentTarget.style.opacity='0.88'}
+          onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
+            Enter Gallery
+          </button>
+          <button onClick={()=>onEnter({showroom:true})} style={{
+            background:'transparent',border:`1px solid ${C.border}`,
+            color:C.dim,padding:'14px 30px',
+            fontFamily:'Cormorant Garamond',fontSize:13,letterSpacing:4,
+            cursor:'pointer',transition:'all .2s',
+          }}
+          onMouseEnter={e=>{e.currentTarget.style.borderColor=C.goldD;e.currentTarget.style.color=C.cream;}}
+          onMouseLeave={e=>{e.currentTarget.style.borderColor=C.border;e.currentTarget.style.color=C;}}>
+            View Showroom
+          </button>
+        </div>
+      </div>
+
+      {/* ── Bottom strip: featured painting previews ── */}
+      <div style={{position:'absolute',bottom:0,left:0,right:0,height:130,
+        display:'flex',borderTop:`1px solid ${C.border}`,
+        background:'linear-gradient(to top,rgba(7,6,5,0.97),rgba(7,6,5,0.6))'}}>
+        {FEATURED.map((f,i)=>{
+          const p=allPaintings[f.idx];
+          return(
+            <div key={i} onClick={()=>onEnter({})} style={{
+              flex:1,position:'relative',overflow:'hidden',cursor:'pointer',
+              borderRight:i<5?`1px solid ${C.border}`:'none',
+              background:`linear-gradient(165deg,hsl(${p.hue},${p.sat}%,${p.lgt+3}%),hsl(${(p.hue+35)%360},${p.sat}%,${p.lgt-5}%))`,
+            }}
+            onMouseEnter={e=>{e.currentTarget.style.opacity='0.75';}}
+            onMouseLeave={e=>{e.currentTarget.style.opacity='1';}}>
+               {PAINTING_IMAGES[p.title]&&(
+                <img src={PAINTING_IMAGES[p.title]} alt={p.title}
+                  style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover',display:'block'}}/>
+              )}
+              <div style={{position:'absolute',inset:0,background:'rgba(7,6,5,0.38)'}}/>
+              <div style={{position:'absolute',bottom:12,left:12,right:12}}>
+                <div style={{fontFamily:'Cormorant Garamond',fontSize:11,color:C.cream,
+                  letterSpacing:1,lineHeight:1.4}}>{f.caption}</div>
+                <div style={{fontSize:8,color:C.dim,letterSpacing:1.5,marginTop:2}}>{f.sub}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ── Collection count strip ── */}
+      <div style={{position:'absolute',bottom:130,left:0,right:0,height:36,
+        display:'flex',alignItems:'center',justifyContent:'center',gap:40,
+        background:'rgba(7,6,5,0.5)',borderTop:`1px solid ${C.border}`,
+        borderBottom:`1px solid ${C.border}`}}>
+        {[['48','Original Works'],['3','Gallery Wings'],['7','Styles'],['6','Subject Matters']].map(([n,l])=>(
+          <div key={l} style={{display:'flex',gap:9,alignItems:'baseline'}}>
+            <span style={{fontFamily:'Cormorant Garamond',fontSize:16,color:C.gold,fontStyle:'italic'}}>{n}</span>
+            <span style={{fontSize:8,letterSpacing:3,color:C.cream,textTransform:'uppercase'}}>{l}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════
    PHASE 1 — BROWSE
 ════════════════════════════════════════════════════ */
 function BrowsePhase({onEnterShowroom}) {
@@ -353,7 +597,7 @@ function BrowsePhase({onEnterShowroom}) {
     <div style={{display:'flex',flexDirection:'column',height:'100vh',background:C.bg,overflow:'hidden'}}>
       <header style={{background:C.bg2,borderBottom:`1px solid ${C.border}`,height:58,
         display:'flex',alignItems:'center',padding:'0 24px',gap:20,flexShrink:0}}>
-        <div style={{fontFamily:'Cormorant Garamond',fontSize:24,letterSpacing:10,color:C.cream,fontWeight:300}}>GALIL</div>
+        <div style={{fontFamily:'Cormorant Garamond',fontSize:24,letterSpacing:10,color:C.cream,fontWeight:300}}>GAMAL</div>
         <div style={{width:1,height:26,background:C.border}}/>
         <button onClick={()=>onEnterShowroom(filtered)} style={{
           background:`linear-gradient(135deg,${C.goldD},${C.gold})`,
@@ -634,7 +878,17 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack,sensi
           fBox.position.set(xWall+sx*(-0.045),yE,z);
           scene.add(fBox);
 
-          const tex=makeTex(p);
+          //const tex=makeTex(p);
+          const imgPath = PAINTING_IMAGES[p.title];
+          const tex = imgPath
+            ? (() => {
+                const t = new THREE.TextureLoader().load(imgPath);
+                t.colorSpace = THREE.SRGBColorSpace;
+                return t;
+              })()
+            : makeTex(p);
+
+
           const mesh=new THREE.Mesh(new THREE.PlaneGeometry(PW,PH),
             new THREE.MeshBasicMaterial({map:tex}));
           mesh.rotation.y=side==='L'?Math.PI/2:-Math.PI/2;
@@ -872,8 +1126,8 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack,sensi
         </button>
       </div>
 
-      <div style={{position:'absolute',bottom:16,left:18,zIndex:10,fontSize:9,
-        color:C.dimmer,letterSpacing:1.5,lineHeight:2.2}}>
+      <div style={{position:'absolute',bottom:16,left:18,zIndex:10,fontSize:12,
+        color:orange,letterSpacing:1.5,lineHeight:2.2}}>
         WASD / Arrow keys: move &nbsp;|&nbsp; Drag mouse: look around &nbsp;|&nbsp; Scroll: zoom in/out<br/>
         Click a painting to select it (up to 5)
         {/* Sensitivity slider */}
@@ -881,7 +1135,7 @@ function ShowroomPhase({paintings:plist,selected,onToggle,onProceed,onBack,sensi
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={C.dimmer} strokeWidth="2.5">
             <circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
           </svg>
-          <span style={{color:C.dimmer,fontSize:9,letterSpacing:2,width:78}}>SENSITIVITY</span>
+          <span style={{color:orange,fontSize:9,letterSpacing:2,width:78}}>SENSITIVITY</span>
           <input type="range" min={0.5} max={5} step={0.1} value={sensitivity}
             onChange={e=>setSensitivity(+e.target.value)}
             style={{width:80}}/>
@@ -929,21 +1183,55 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
   const stateRef  = useRef({});
   const sensRef   = useRef(sensitivity);
   const lightRef  = useRef(null); // holds {ambient, spots[]} for hot-swap
+  const audioRef   = useRef(null);
   const [loading,   setLoading]   = useState(true);
   const [lighting,  setLighting]  = useState('spotlight');
   const [volume,    setVolume]    = useState(45);
+  const [muted,     setMuted]     = useState(false);
   const [zoomLevel, setZoomLevel] = useState(65);
   const [tooltip,   setTooltip]   = useState(null);
 
   useEffect(()=>{ sensRef.current=sensitivity; },[sensitivity]);
 
+  // ── Moonlight Sonata audio setup ──
+  useEffect(()=>{
+    const audio = new Audio(soundFile); //'/moonlight-sonata.mp3'
+    audio.loop = true;
+    audio.volume = 0.45;
+    audioRef.current = audio;
+    const playPromise = audio.play();
+    if(playPromise !== undefined){ playPromise.catch(()=>{}); }
+    return ()=>{ audio.pause(); audio.src=''; };
+  },[]);
+
+  // Sync volume & mute
+  useEffect(()=>{
+    if(!audioRef.current) return;
+    audioRef.current.volume = muted ? 0 : volume/100;
+  },[volume, muted]);
+
   const show = selected.length>0 ? selected : allPaintings.slice(0,5);
 
-  // Lighting presets — applied to Three.js lights
+  // Lighting presets — each mode has a distinct visual strategy:
+  // spotlight  → dark room, tight cones beam down onto each canvas
+  // sunlight   → warm directional light angled from upper-right, bright room
+  // moonlight  → cool directional light angled from upper-left, dim blue room
+
+  /*spotlight: { ambCol:0xffe0a0, ambInt:2.2,  chandInt:3.2, bgCol:0x090705,
+                 spotOn:true,  spotCol:0xfff8e8, spotInt:12.0,
+                 dirOn:false }, */
   const LIGHT_PRESETS = {
-    spotlight: { ambCol:0xffe0a0, ambInt:1.4, spotCol:0xfff0c8, spotInt:5.0, chandInt:2.8, bgCol:0x080604 },
-    sunlight:  { ambCol:0xffd070, ambInt:2.2, spotCol:0xffe090, spotInt:3.5, chandInt:1.8, bgCol:0x0e0a04 },
-    moonlight: { ambCol:0x8090c0, ambInt:0.7, spotCol:0xc0d8ff, spotInt:2.0, chandInt:1.2, bgCol:0x020408 },
+    spotlight: { ambCol:0xffe0a0, ambInt:1,  chandInt:3.2, bgCol:0x090705,
+                 spotOn:true,  spotCol:0xfff8e8, spotInt:12.0,
+                 dirOn:false },
+    sunlight:  { ambCol:0xfff0c8, ambInt:3.8,  chandInt:2.2, bgCol:0x14100a,
+                 spotOn:false,
+                 dirOn:true,  dirCol:0xffe8a0, dirInt:5.5,
+                 dirX:6, dirY:8, dirZ:4 },           // upper right, angled
+    moonlight: { ambCol:0x1a2040, ambInt:0.5,  chandInt:0.6, bgCol:0x010308,
+                 spotOn:false,
+                 dirOn:true,  dirCol:0x8ab4e8, dirInt:2.8,
+                 dirX:-5, dirY:7, dirZ:3 },           // upper left, angled
   };
 
   const zoomIn   = ()=>{ const nf=Math.max(20,(stateRef.current.fov||65)-15); stateRef.current.fov=nf; setZoomLevel(nf); };
@@ -953,14 +1241,28 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
   // Hot-swap lighting without rebuilding the scene
   const applyLighting = (key) => {
     if(!lightRef.current) return;
-    const p = LIGHT_PRESETS[key];
-    const {ambient, spots, chandMain, scene} = lightRef.current;
-    ambient.color.setHex(p.ambCol);
-    ambient.intensity = p.ambInt;
-    spots.forEach(s=>{ s.color.setHex(p.spotCol); s.intensity=p.spotInt; });
-    if(chandMain){ chandMain.color.setHex(p.spotCol); chandMain.intensity=p.chandInt; }
-    scene.background.setHex(p.bgCol);
-    scene.fog.color.setHex(p.bgCol);
+    const pr = LIGHT_PRESETS[key];
+    const {ambient, paintingSpots, beamMeshes, dirLight, chandMain, scene} = lightRef.current;
+
+    ambient.color.setHex(pr.ambCol);
+    ambient.intensity = pr.ambInt;
+    if(chandMain){ chandMain.intensity = pr.chandInt; }
+    scene.background.setHex(pr.bgCol);
+    scene.fog.color.setHex(pr.bgCol);
+
+    // Spotlight beams — on only in spotlight mode
+    paintingSpots.forEach(s=>{ s.intensity = pr.spotOn ? pr.spotInt : 0; });
+    beamMeshes.forEach(b=>{ b.visible = pr.spotOn; });
+
+    // Directional sun/moon light — on only in sunlight/moonlight modes
+    if(dirLight){
+      dirLight.visible  = pr.dirOn || false;
+      if(pr.dirOn){
+        dirLight.color.setHex(pr.dirCol);
+        dirLight.intensity = pr.dirInt;
+        dirLight.position.set(pr.dirX, pr.dirY, pr.dirZ);
+      }
+    }
   };
 
   const handleLighting = (key) => { setLighting(key); applyLighting(key); };
@@ -988,6 +1290,8 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(renderer.domElement);
     renderer.domElement.style.display='block';
 
@@ -1066,12 +1370,12 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
     });
 
     // ── Lights ──
-    const ambient = new THREE.AmbientLight(0xffe0a0, 1.4); // warm, NOT pitch black
+    // Brighter ambient so the room is never pitch black
+    const ambient = new THREE.AmbientLight(0xffe0a0, 2.2);
     scene.add(ambient);
 
     // Grand chandelier — center of room, large scale
     const chandResult = buildChandelier(scene, 0, RH-0.01, 0, 1.0);
-    const spots=chandResult.candleLights;
 
     // Wall sconces flanking painting wall (4 sconces, 2 per side)
     [-5,-1.5,1.5,5].forEach(sx=>{
@@ -1084,9 +1388,23 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
       });
     });
 
+    // Directional light for sun/moonlight modes — starts invisible
+    // Positioned to cast angled light from the side onto the painting wall
+    const dirLight = new THREE.DirectionalLight(0xffe8a0, 5.5);
+    dirLight.position.set(6, 8, 4);
+    dirLight.target.position.set(0, RH/2, -RD/2);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width  = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.visible = false; // off by default (spotlight mode)
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
     // ── Paintings on back wall ──
     const PW=1.85, PH=2.3;
     const meshes = [];
+    const paintingSpots = [];
+    const beamMeshes = [];
     const spacing = Math.min(2.8, (RW-2.5) / show.length);
     const totalW  = spacing*(show.length-1);
 
@@ -1098,28 +1416,65 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
       // Ornate gold frame
       const fMat = new THREE.MeshPhongMaterial({color:0xb8860b,emissive:0x0d0700,shininess:60});
       const fBox  = new THREE.Mesh(new THREE.BoxGeometry(PW+0.22,PH+0.22,0.11), fMat);
-      fBox.position.set(x, yC, zW); scene.add(fBox);
-      // Inner frame detail
+      fBox.position.set(x, yC, zW);
+      fBox.receiveShadow = true; scene.add(fBox);
       const fIn=new THREE.Mesh(new THREE.BoxGeometry(PW+0.06,PH+0.06,0.12),
         new THREE.MeshPhongMaterial({color:0x8a6510,shininess:30}));
       fIn.position.set(x,yC,zW+0.005); scene.add(fIn);
 
-      const tex  = makeTex(p);
+      // Use MeshPhongMaterial so directional light actually shades the canvas
+      //const tex = makeTex(p);
+      const imgPath = PAINTING_IMAGES[p.title];
+          const tex = imgPath
+            ? (() => {
+                const t = new THREE.TextureLoader().load(imgPath);
+                t.colorSpace = THREE.SRGBColorSpace;
+                return t;
+              })()
+            : makeTex(p);
+
+
+
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PW,PH),
-        new THREE.MeshBasicMaterial({map:tex}));
+        new THREE.MeshPhongMaterial({map:tex, shininess:8, specular:0x221a0a}));
       mesh.position.set(x, yC, zW+0.07);
+      mesh.receiveShadow = true;
       mesh.userData = {painting:p, fMat};
       scene.add(mesh); meshes.push(mesh);
 
-      // Spotlight from above
-      const spot = new THREE.SpotLight(0xfff0c8, 5.0, 11, Math.PI/10, 0.5);
-      spot.position.set(x, RH-0.3, zW+2.8);
-      spot.target = mesh; scene.add(spot); scene.add(spot.target);
-      spots.push(spot);
+      // ── Dramatic tight spotlight (spotlight mode only) ──
+      const spot = new THREE.SpotLight(0xfff8e8, 12.0, 16, Math.PI/11, 0.18, 1.8);
+      spot.position.set(x, RH-0.08, zW+2.0);
+      spot.target = mesh;
+      spot.castShadow = true;
+      spot.shadow.mapSize.width  = 512;
+      spot.shadow.mapSize.height = 512;
+      spot.shadow.camera.near = 0.5; //0.5
+      spot.shadow.camera.far  = 16;
+      scene.add(spot);
+      scene.add(spot.target);
+      paintingSpots.push(spot);
+
+      // Visible beam cone (only shown in spotlight mode)
+      const bDist = RH - 0.08 - yC + PH*0.42;
+      const bRadius = Math.tan(Math.PI/11) * bDist * 1.05;
+      const beamGeo = new THREE.ConeGeometry(bRadius, bDist, 24, 1, true);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color:0xfff6d0, transparent:true, opacity:0.1, //0.038
+        side:THREE.DoubleSide, depthWrite:false,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      // Cone origin is at its center; tip = spotlight pos, base = painting
+      const midY = (RH - 0.08 + yC - PH*0.42) / 2;
+      beam.position.set(x, midY, zW + 1.0);
+      // Tilt slightly toward wall
+            beam.rotation.x = Math.atan2(2.0, RH - 0.08 - yC + PH*0.42) + Math.PI/2-2;
+      scene.add(beam);
+      beamMeshes.push(beam);
     });
 
     // Store light refs for hot-swap
-    lightRef.current = {ambient, spots, chandMain:chandResult.mainLight, scene};
+    lightRef.current = {ambient, paintingSpots, beamMeshes, dirLight, chandMain:chandResult.mainLight, scene};
 
     // ── Controls ──
     let yaw=0, pitch=0, isDrag=false, lx=0, ly=0, fov=65;
@@ -1297,11 +1652,24 @@ function ExhibitionPhase({selected,onProceed,onBack,sensitivity,setSensitivity})
 
         {/* Music + Proceed */}
         <div style={{display:'flex',alignItems:'center',gap:14,pointerEvents:'auto'}}>
+          {/* Music controls */}
           <div style={{display:'flex',alignItems:'center',gap:7}}>
-            <span style={{fontSize:10,color:C.dim}}>🎵</span>
-            <input type="range" min={0} max={100} value={volume}
-              onChange={e=>setVolume(+e.target.value)} style={{width:60}}/>
-            <span style={{fontSize:9,color:C.dimmer,width:22}}>{volume}%</span>
+            <button onClick={()=>setMuted(m=>!m)} style={{
+              background:'transparent',border:'none',cursor:'pointer',
+              color:muted?C.dimmer:C.gold,fontSize:14,padding:0,lineHeight:1,
+              transition:'color .15s',
+            }} title={muted?'Unmute':'Mute'}>
+              {muted?'🔇':'🎵'}
+            </button>
+            <div style={{display:'flex',flexDirection:'column',gap:1}}>
+              <span style={{fontSize:7,letterSpacing:2,color:C.dimmer,textTransform:'uppercase'}}>
+                Moonlight Sonata — Beethoven
+              </span>
+              <input type="range" min={0} max={100} value={volume}
+                onChange={e=>{ setVolume(+e.target.value); if(muted)setMuted(false); }}
+                style={{width:64}}/>
+            </div>
+            <span style={{fontSize:9,color:C.dimmer,width:22}}>{muted?'—':volume+'%'}</span>
           </div>
           <button onClick={onProceed} style={{
             background:`linear-gradient(135deg,${C.goldD},${C.gold})`,border:'none',
@@ -1526,10 +1894,9 @@ function RoomSimPhase({selected,onBack}) {
    ROOT
 ════════════════════════════════════════════════════ */
 export default function GalilArt() {
-  const [phase,setPhase]=useState('browse');
+  const [phase,setPhase]=useState('landing');
   const [plist,setPlist]=useState(allPaintings);
   const [selected,setSelected]=useState([]);
-  // Sensitivity persists across showroom ↔ exhibition transitions
   const [sensitivity,setSensitivity]=useState(2);
 
   const togglePainting=p=>setSelected(prev=>{
@@ -1537,6 +1904,23 @@ export default function GalilArt() {
     if(prev.length>=5)return prev;
     return [...prev,p];
   });
+
+  // Called from landing with optional filter hints
+  const enterGallery=(hints={})=>{
+    if(hints.showroom){ setPlist(allPaintings); setSelected([]); setPhase('showroom'); return; }
+    // Apply any nav filter hints to the browse page
+    if(Object.keys(hints).length>0){
+      const filtered=allPaintings.filter(p=>{
+        if(hints.subject&&!hints.subject.includes(p.subject))return false;
+        if(hints.style&&!hints.style.includes(p.style))return false;
+        if(hints.color&&!hints.color.includes(p.color))return false;
+        if(hints.room&&!hints.room.includes(p.space))return false;
+        return true;
+      });
+      setPlist(filtered.length>0?filtered:allPaintings);
+    } else { setPlist(allPaintings); }
+    setPhase('browse');
+  };
 
   const enterShowroom=filtered=>{
     setPlist(filtered.length>0?filtered:allPaintings);
@@ -1547,6 +1931,7 @@ export default function GalilArt() {
   return(
     <div style={{background:C.bg}}>
       <GlobalStyle/>
+      {phase==='landing'    && <LandingPhase onEnter={enterGallery}/>}
       {phase==='browse'     && <BrowsePhase onEnterShowroom={enterShowroom}/>}
       {phase==='showroom'   && <ShowroomPhase paintings={plist} selected={selected} onToggle={togglePainting} onProceed={()=>setPhase('exhibition')} onBack={()=>setPhase('browse')} sensitivity={sensitivity} setSensitivity={setSensitivity}/>}
       {phase==='exhibition' && <ExhibitionPhase selected={selected} onProceed={()=>setPhase('roomsim')} onBack={()=>setPhase('showroom')} sensitivity={sensitivity} setSensitivity={setSensitivity}/>}
